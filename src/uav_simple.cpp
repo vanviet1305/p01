@@ -185,6 +185,20 @@ public:
             tai_.start(vehicle_);
             RCLCPP_INFO(get_logger(), "Tải thật: tách vật 'tai' tại t=%.1f s", tai_tach_t_);
         }
+        // BẤT ĐỊNH CƠ CẤU CHẤP HÀNH (chỉ mô phỏng, bộ điều khiển không biết): áp vào lực từng rotor SAU phân bổ.
+        //  - loe_motor ≥ 0: rotor đó chỉ cho loe_eta × lực được tính (mất hiệu suất, LOE) từ t = loe_t_on, giữ tới hết chuyến.
+        //    η = 0,9 ở hover → thiếu ~0,74 N, mômen ~0,17 N.m mỗi trục x, y (‖·‖ ≈ 0,24 < B_theta_R 0,3).
+        //  - motor_lag_tau > 0: thêm trễ bậc 1 (s) lên lực rotor, NGOÀI trễ của động cơ Gazebo (0,03 lên / 0,05 xuống).
+        loe_motor_ = static_cast<int>(declare_parameter<int>("loe_motor", -1));
+        loe_eta_ = declare_parameter<double>("loe_eta", 0.9);
+        loe_t_on_ = declare_parameter<double>("loe_t_on", 15.0);
+        lag_tau_ = declare_parameter<double>("motor_lag_tau", 0.0);
+        if (loe_motor_ >= 4 || loe_eta_ <= 0.0 || loe_eta_ > 1.0 || lag_tau_ < 0.0)
+            throw std::invalid_argument("loe_motor phải < 4, 0 < loe_eta ≤ 1, motor_lag_tau ≥ 0");
+        if (loe_motor_ >= 0)
+            RCLCPP_INFO(get_logger(), "LOE: rotor %d còn %.2f lực từ t=%.1f s", loe_motor_, loe_eta_, loe_t_on_);
+        if (lag_tau_ > 0.0)
+            RCLCPP_INFO(get_logger(), "Trễ động cơ thêm: tau=%.3f s", lag_tau_);
         // Chọn bộ điều khiển. Tham số riêng của từng bộ chỉ được khai báo khi chọn bộ đó.
         const auto controller = declare_parameter<std::string>("controller", "p01");
         // Danh sách bộ điều khiển và tham số riêng của từng bộ: include/uav_research/danh_sach_bdk.hpp.
@@ -209,7 +223,7 @@ public:
             log_ << "t,x,y,z,xd,yd,zd,position_error,Psi,f_requested,f_achieved,"
                     "Mx,My,Mz,Mx_achieved,My_achieved,Mz_achieved,u0,u1,u2,u3,saturated,stage,control_blend"
                  << ctrl_->csv_header() << ",state_source_gazebo,ekf_x,ekf_y,ekf_z,ekf_tilt_err_deg,dist_active"
-                 << ",gt_x,gt_y,gt_z,gt_pos_err,gt_tilt_err_deg,tai_tach\n";
+                 << ",gt_x,gt_y,gt_z,gt_pos_err,gt_tilt_err_deg,tai_tach,loe_active\n";
         }
 
         // 1 timer 100 Hz: TOÀN BỘ việc điều khiển nằm trong loop().
@@ -412,8 +426,28 @@ private:
         const P01Control c = ctrl_->compute(state_, params_, ref, dt, integrate);
 
         // 6. Phân bổ: f, M → 4 lệnh rotor u0..u3 (có giới hạn).
-        const X500Allocation a = allocate_x500(c.f, c.M, motors_);
+        X500Allocation a = allocate_x500(c.f, c.M, motors_);
         last_saturated_ = a.saturated;
+
+        // 6b. Bất định cơ cấu chấp hành (xem phần khai báo loe_*, motor_lag_tau). Bộ điều khiển và cột f_achieved,
+        //     M_achieved vẫn theo lực đã tính; chỉ lệnh gửi đi (cột u0..u3) bị đổi.
+        loe_active_ = loe_motor_ >= 0 && t >= loe_t_on_;
+        if (lag_tau_ > 0.0 || loe_active_)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                double T = a.thrusts[i];
+                if (lag_tau_ > 0.0)
+                {
+                    // Euler lùi: ổn định với mọi dt.
+                    lag_T_[i] = lag_init_ ? lag_T_[i] + dt / (lag_tau_ + dt) * (T - lag_T_[i]) : T;
+                    T = lag_T_[i];
+                }
+                if (loe_active_ && i == loe_motor_) T *= loe_eta_;
+                a.commands[i] = motors_.command_from_thrust(T);
+            }
+            lag_init_ = true;
+        }
 
         // 7. Gửi lệnh motor. Kênh 5–12 để NaN = không dùng.
         Motors m{};
@@ -457,7 +491,7 @@ private:
             }
             else
                 log_ << ",nan,nan,nan,nan,nan";
-            log_ << ',' << tai_da_tach_ << '\n';
+            log_ << ',' << tai_da_tach_ << ',' << loe_active_ << '\n';
         }
     }
 
@@ -494,6 +528,10 @@ private:
     GzTai tai_;
     double tai_tach_t_ = -1.0;
     bool tai_da_tach_ = false;
+    int loe_motor_ = -1;
+    double loe_eta_ = 0.9, loe_t_on_ = 15.0, lag_tau_ = 0.0;
+    std::array<double, 4> lag_T_{};
+    bool lag_init_ = false, loe_active_ = false;
     Vector3 px4_x_ = Vector3::Zero();          // vị trí EKF2 (ghi CSV để so với trạng thái thật)
     Matrix3 px4_R_ = Matrix3::Identity();      // tư thế EKF2
     bool have_gt_log_ = false;                 // chế độ EKF2: có trạng thái thật để ghi CSV

@@ -43,6 +43,15 @@ KB[${TEN_C1}_mom]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p dist_tx:=
 # Script gắn vật trước mỗi chuyến và cất ra bãi đỗ sau chuyến (gan_tai / cat_tai bên dưới).
 KB[${TEN_C1}_mang05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO"
 KB[${TEN_C1}_tha05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p tai_tach_t:=15.0"
+#   *_lech05: như mang05 nhưng vật lệch 4 cm về phía mũi (trục x thân) → thêm khối lượng VÀ lệch khối tâm:
+#             mômen 0,5·9,81·0,04 ≈ 0,20 N.m quay theo thân (khác *_mom: mômen hằng trong hệ thế giới, không có khối lượng).
+KB[${TEN_C1}_lech05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO"
+# Cơ cấu chấp hành (node đổi lệnh rotor sau phân bổ, bộ điều khiển không biết):
+#   *_loe: rotor 0 còn 90 % lực từ t = 15 s.   *_tre: thêm trễ bậc 1 τ = 0,05 s cho mọi rotor suốt chuyến.
+KB[${TEN_C1}_loe]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p loe_motor:=0 -p loe_eta:=0.9 -p loe_t_on:=15.0"
+KB[${TEN_C1}_tre]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.05"
+# 01/12/2026: P11 MẤT ỔN ĐỊNH ở τ = 0,05 s (dao động roll ~1,4 Hz tăng dần từ lúc cất cánh, lật ở t ≈ 9 s) → *_tre25: τ = 0,025 s.
+KB[${TEN_C1}_tre25]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.025"
 # Ca *_ekf: giống ca gốc nhưng bộ điều khiển dùng EKF2 (state_source:=px4); sai số thật ghi ở cột gt_pos_err.
 for k in "${!KB[@]}"; do KB[${k}_ekf]="${KB[$k]}"; done
 nguon() { case "$1" in *_ekf) echo px4;; *) echo gazebo;; esac; }
@@ -65,7 +74,9 @@ them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_t
 # KHÔNG xóa rồi tạo lại vật "tai": plugin DetachableJoint không gắn được vật mới cùng tên (thử 01/12/2026).
 # Cách làm: tạo vật MỘT LẦN mỗi phiên PX4; mỗi chuyến: tách → dời vật (đang nằm yên, có collision) xuống đất ngay dưới
 # bụng UAV → gắn lại. Sau chuyến: tách → dời ra bãi đỗ xa quỹ đạo.
-co_tai() { case "$1" in *_mang05*|*_tha05*) return 0;; *) return 1;; esac; }
+co_tai() { case "$1" in *_mang05*|*_tha05*|*_lech05*) return 0;; *) return 1;; esac; }
+# Độ lệch vật theo trục x thân (m): chỉ ca *_lech05*.
+lech_tai() { case "$1" in *_lech05*) echo 0.04;; *) echo 0;; esac; }
 SDF_TAI="${PX4_DIR:-$HOME/PX4-Autopilot}/Tools/simulation/gz/models/tai_05/model.sdf"
 BAI_DO_TAI="x: -10, y: -10, z: 0.03"     # bãi đỗ vật khi không dùng (khung ENU của Gazebo)
 gui_tai() { gz topic -t "/x650/tai/$1" -m gz.msgs.Empty -p ' ' > /dev/null 2>&1; }   # $1 = tach | gan
@@ -73,13 +84,13 @@ doi_tai() {   # $1 = "x: .., y: .., z: .."
   gz service -s /world/default/set_pose --reqtype gz.msgs.Pose --reptype gz.msgs.Boolean --timeout 3000 \
     --req "name: \"tai\", position: {$1}, orientation: {w: 1}" | grep -q "data: true"
 }
-# Dòng vị trí (x y z) của một model trong khung thế giới; rỗng nếu không có model.
-pose_model() { gz model -m "$1" -p 2>/dev/null | awk '/Pose/{getline; gsub(/[][]/,""); print $1, $2, $3; exit}'; }
-gan_tai() {
+# Vị trí và góc (x y z roll pitch yaw) của một model trong khung thế giới; rỗng nếu không có model.
+pose_model() { gz model -m "$1" -p 2>/dev/null | awk '/Pose/{getline; gsub(/[][]/,""); p=$1" "$2" "$3; getline; gsub(/[][]/,""); print p, $1, $2, $3; exit}'; }
+gan_tai() {   # $1 = độ lệch theo trục x thân (m), mặc định 0
+  local d=${1:-0}
   local p; p=$(pose_model x650_0); [ -n "$p" ] || { echo "LỖI: không đọc được vị trí x650_0"; return 1; }
-  set -- $p
-  # Tâm vật z = 0,03 m: nằm trên đất (đáy vật ngang đáy càng), giữa hai càng.
-  local vt="x: $1, y: $2, z: 0.03"
+  # Tâm vật z = 0,03 m: nằm trên đất (đáy vật ngang đáy càng), giữa hai càng; lệch d theo hướng mũi (yaw ENU).
+  local vt; vt=$(python3 -c "import sys,math; x,y,z,r,pt,yw=map(float,sys.argv[1].split()); d=float(sys.argv[2]); print(f'x: {x+d*math.cos(yw):.4f}, y: {y+d*math.sin(yw):.4f}, z: 0.03')" "$p" "$d")
   if [ -z "$(pose_model tai)" ]; then
     # Lần đầu của phiên PX4: tạo vật → plugin tự gắn.
     gz service -s /world/default/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean --timeout 3000 \
@@ -111,16 +122,18 @@ for lan in $(seq 1 "$SO_LAN"); do
         echo "[$dem/$tong] Đã có $csv, bỏ qua"; continue
       fi
       echo "[$dem/$tong] $(date +%H:%M:%S) Bay $csv"
-      if co_tai "$kb"; then gan_tai || exit 1; fi
+      if co_tai "$kb"; then gan_tai "$(lech_tai "$kb")" || exit 1; fi
       # shellcheck disable=SC2046
       timeout --signal=INT 120 ros2 run p01 uav_simple --ros-args -p controller:=$(ten_ctrl "$bdk") -p vehicle:=x650 \
         -p state_source:=$(nguon "$kb") ${KB[$kb]} $(them_bdk "$bdk") -p log_csv:="$csv" > "${csv%.csv}.log" 2>&1
       ma=$?
       if co_tai "$kb"; then cat_tai; fi
-      # Kiểm tra đã cất cánh thật: trong đoạn bay (stage 3) sai số vị trí phải < 1 m.
+      # Kiểm tra chuyến bay an toàn: sai số vị trí < 0,5 m trong MỌI giai đoạn đã cất cánh (7, 3, 5, 4).
       # (25/11/2026: PX4 từ chối arm nhưng node vẫn chạy hết và ghi CSV sai, UAV nằm dưới đất, ex = 2 m.)
-      if ! python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); e=[float(x['position_error']) for x in r if float(x['stage'])==3]; sys.exit(0 if e and max(e)<1.0 else 1)" "$csv" 2>/dev/null; then
-        echo "DỪNG: $csv — UAV không cất cánh / mất bám (sai số > 1 m trong lúc bay). Xem tab PX4 (Arming denied?)."
+      # (01/12/2026: P02 trễ τ = 0,05 s dao động 80 cm rồi rơi khi hạ (1,7 m) nhưng lọt ngưỡng cũ 1 m chỉ xét stage 3
+      #  → chuyến sau cất cánh từ UAV đã lật. Ngưỡng an toàn này KHÁC ngưỡng đạt/không đạt của bộ thử.)
+      if ! python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); e=[float(x['position_error']) for x in r if float(x['stage']) in (7,3,5,4)]; sys.exit(0 if e and max(e)<0.5 else 1)" "$csv" 2>/dev/null; then
+        echo "DỪNG: $csv — UAV không cất cánh / mất bám (sai số > 0,5 m). Xem tab PX4; nếu UAV lật: khởi động lại Agent + PX4."
         mv "$csv" "${csv%.csv}_LOI.csv"; mv "${csv%.csv}.log" "${csv%.csv}_LOI.log"
         exit 1
       fi
