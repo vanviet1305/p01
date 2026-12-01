@@ -122,10 +122,12 @@ for lan in $(seq 1 "$SO_LAN"); do
         echo "[$dem/$tong] Đã có $csv, bỏ qua"; continue
       fi
       echo "[$dem/$tong] $(date +%H:%M:%S) Bay $csv"
+      # GHI_TRE=1: ghi thêm dữ liệu đo trễ ra *_tre.csv (phân tích: python3 tools/do_tre.py <tệp>)
+      GHI_TRE_ARG=""; [ "${GHI_TRE:-0}" = "1" ] && GHI_TRE_ARG="-p ghi_tre_csv:=${csv%.csv}_tre.csv"
       if co_tai "$kb"; then gan_tai "$(lech_tai "$kb")" || exit 1; fi
       # shellcheck disable=SC2046
       timeout --signal=INT 120 ros2 run p01 uav_simple --ros-args -p controller:=$(ten_ctrl "$bdk") -p vehicle:=x650 \
-        -p state_source:=$(nguon "$kb") ${KB[$kb]} $(them_bdk "$bdk") -p log_csv:="$csv" > "${csv%.csv}.log" 2>&1
+        -p state_source:=$(nguon "$kb") ${KB[$kb]} $(them_bdk "$bdk") -p log_csv:="$csv" $GHI_TRE_ARG > "${csv%.csv}.log" 2>&1
       ma=$?
       if co_tai "$kb"; then cat_tai; fi
       # Kiểm tra chuyến bay an toàn: sai số vị trí < 0,5 m trong MỌI giai đoạn đã cất cánh (7, 3, 5, 4).

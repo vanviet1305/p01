@@ -44,6 +44,7 @@
 #include "uav_research/chung/gz_ground_truth.hpp"
 #include "uav_research/chung/gz_wrench.hpp"
 #include "uav_research/chung/gz_tai.hpp"
+#include "uav_research/chung/gz_ghi_tre.hpp"
 #include "uav_research/danh_sach_bdk.hpp"
 
 using namespace uav_research;
@@ -199,6 +200,17 @@ public:
             RCLCPP_INFO(get_logger(), "LOE: rotor %d còn %.2f lực từ t=%.1f s", loe_motor_, loe_eta_, loe_t_on_);
         if (lag_tau_ > 0.0)
             RCLCPP_INFO(get_logger(), "Trễ động cơ thêm: tau=%.3f s", lag_tau_);
+        // ĐO TRỄ (xem gz_ghi_tre.hpp): ghi_tre_csv không rỗng → ghi lệnh u, lệnh PX4→Gazebo, tốc độ rotor thật, odometry
+        // cùng một đồng hồ. Cần plugin JointStatePublisher trong px4_x650/models/x650/model.sdf.
+        {
+            const auto f = declare_parameter<std::string>("ghi_tre_csv", "");
+            if (!f.empty())
+            {
+                ghi_tre_on_ = ghi_tre_.start(f, "default", vehicle_ + "_0");
+                if (ghi_tre_on_) RCLCPP_INFO(get_logger(), "Ghi dữ liệu đo trễ: %s", f.c_str());
+                else RCLCPP_WARN(get_logger(), "Không mở/đăng ký được ghi_tre_csv=%s", f.c_str());
+            }
+        }
         // Chọn bộ điều khiển. Tham số riêng của từng bộ chỉ được khai báo khi chọn bộ đó.
         const auto controller = declare_parameter<std::string>("controller", "p01");
         // Danh sách bộ điều khiển và tham số riêng của từng bộ: include/uav_research/danh_sach_bdk.hpp.
@@ -456,6 +468,7 @@ private:
         m.control.fill(std::numeric_limits<float>::quiet_NaN());
         for (int i = 0; i < 4; ++i) m.control[i] = a.commands[i];
         motor_pub_->publish(m);
+        if (ghi_tre_on_) ghi_tre_.ghi_u(a.commands);
 
         // 8. Quan sát: telemetry, log 1 lần/giây, CSV.
         telemetry_->publish(sample_, get_clock()->now(), state_, ref, c);
@@ -532,6 +545,8 @@ private:
     double loe_eta_ = 0.9, loe_t_on_ = 15.0, lag_tau_ = 0.0;
     std::array<double, 4> lag_T_{};
     bool lag_init_ = false, loe_active_ = false;
+    GzGhiTre ghi_tre_;
+    bool ghi_tre_on_ = false;
     Vector3 px4_x_ = Vector3::Zero();          // vị trí EKF2 (ghi CSV để so với trạng thái thật)
     Matrix3 px4_R_ = Matrix3::Identity();      // tư thế EKF2
     bool have_gt_log_ = false;                 // chế độ EKF2: có trạng thái thật để ghi CSV

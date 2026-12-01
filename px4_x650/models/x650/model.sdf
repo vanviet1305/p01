@@ -77,6 +77,13 @@
          Tách: gz topic -t /x650/tai/tach -m gz.msgs.Empty -p ' '   ·  Gắn lại: /x650/tai/gan
          Trạng thái: /x650/tai/trang_thai. Không có model "tai" thì plugin chỉ chờ, không ảnh hưởng chuyến bay.
          KHÔNG xóa vật "tai" rồi tạo lại cùng tên: plugin không gắn lại được (thử 01/12/2026) → dùng tách / dời / gắn lại. -->
+    <!-- Đo trễ (01/12/2026): phát vận tốc 4 khớp rotor lên /world/default/model/x650_0/joint_state (gz_ghi_tre.hpp). -->
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <joint_name>rotor_0_joint</joint_name>
+      <joint_name>rotor_1_joint</joint_name>
+      <joint_name>rotor_2_joint</joint_name>
+      <joint_name>rotor_3_joint</joint_name>
+    </plugin>
     <plugin filename="gz-sim-detachable-joint-system"
       name="gz::sim::systems::DetachableJoint">
       <parent_link>base_link</parent_link>
