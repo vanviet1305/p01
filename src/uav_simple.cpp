@@ -43,6 +43,7 @@
 #include "uav_research/chung/circle_yaw_reference.hpp"
 #include "uav_research/chung/gz_ground_truth.hpp"
 #include "uav_research/chung/gz_wrench.hpp"
+#include "uav_research/chung/gz_tai.hpp"
 #include "uav_research/danh_sach_bdk.hpp"
 
 using namespace uav_research;
@@ -176,6 +177,14 @@ public:
                     dist_f_.x(), dist_f_.y(), dist_f_.z(), dist_t_.x(), dist_t_.y(), dist_t_.z(), dist_on_, dist_off_);
             }
         }
+        // TẢI THẬT (DetachableJoint, xem gz_tai.hpp): tách vật "tai" tại t = tai_tach_t (t như CSV). < 0 = không tách.
+        // Vật phải được script tạo trước cất cánh; nếu không có vật, lệnh tách không gây gì.
+        tai_tach_t_ = declare_parameter<double>("tai_tach_t", -1.0);
+        if (tai_tach_t_ >= 0.0)
+        {
+            tai_.start(vehicle_);
+            RCLCPP_INFO(get_logger(), "Tải thật: tách vật 'tai' tại t=%.1f s", tai_tach_t_);
+        }
         // Chọn bộ điều khiển. Tham số riêng của từng bộ chỉ được khai báo khi chọn bộ đó.
         const auto controller = declare_parameter<std::string>("controller", "p01");
         // Danh sách bộ điều khiển và tham số riêng của từng bộ: include/uav_research/danh_sach_bdk.hpp.
@@ -200,7 +209,7 @@ public:
             log_ << "t,x,y,z,xd,yd,zd,position_error,Psi,f_requested,f_achieved,"
                     "Mx,My,Mz,Mx_achieved,My_achieved,Mz_achieved,u0,u1,u2,u3,saturated,stage,control_blend"
                  << ctrl_->csv_header() << ",state_source_gazebo,ekf_x,ekf_y,ekf_z,ekf_tilt_err_deg,dist_active"
-                 << ",gt_x,gt_y,gt_z,gt_pos_err,gt_tilt_err_deg\n";
+                 << ",gt_x,gt_y,gt_z,gt_pos_err,gt_tilt_err_deg,tai_tach\n";
         }
 
         // 1 timer 100 Hz: TOÀN BỘ việc điều khiển nằm trong loop().
@@ -387,6 +396,12 @@ private:
             wrench_.clear(); dist_active_ = false; dist_done_ = true;
             RCLCPP_INFO(get_logger(), "Tắt nhiễu ngoài tại t=%.2f s", t);
         }
+        // Tải thật: tách đúng một lần, không tách khi đang hạ cánh.
+        if (tai_tach_t_ >= 0.0 && !tai_da_tach_ && !landing_ && t >= tai_tach_t_)
+        {
+            if (tai_.tach()) { tai_da_tach_ = true; RCLCPP_INFO(get_logger(), "Đã tách tải tại t=%.2f s", t); }
+            else RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "Chưa gửi được lệnh tách tải (plugin chưa nhận topic)");
+        }
         last_ref_b1_ = ref.b1;
 
         // 5. Bộ điều khiển đã chọn: trạng thái + tham chiếu → lực f, mômen M.
@@ -442,7 +457,7 @@ private:
             }
             else
                 log_ << ",nan,nan,nan,nan,nan";
-            log_ << '\n';
+            log_ << ',' << tai_da_tach_ << '\n';
         }
     }
 
@@ -476,6 +491,9 @@ private:
     Vector3 dist_f_ = Vector3::Zero(), dist_t_ = Vector3::Zero();
     double dist_on_ = -1.0, dist_off_ = -1.0;
     bool use_dist_ = false, dist_active_ = false, dist_done_ = false;
+    GzTai tai_;
+    double tai_tach_t_ = -1.0;
+    bool tai_da_tach_ = false;
     Vector3 px4_x_ = Vector3::Zero();          // vị trí EKF2 (ghi CSV để so với trạng thái thật)
     Matrix3 px4_R_ = Matrix3::Identity();      // tư thế EKF2
     bool have_gt_log_ = false;                 // chế độ EKF2: có trạng thái thật để ghi CSV

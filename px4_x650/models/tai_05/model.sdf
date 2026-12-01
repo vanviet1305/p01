@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tải thử 0,5 kg: hộp 0,10 × 0,10 × 0,06 m, khối lượng đều. Tên model "tai" để DetachableJoint của x650 gắn vào.
+     CÓ collision (01/12/2026): khi tách, vật rơi xuống đất và nằm yên (vận tốc 0) → script dời nó (set_pose) về dưới bụng
+     UAV rồi gắn lại bằng /x650/tai/gan, KHÔNG xóa/tạo lại (plugin không gắn được vật mới cùng tên sau khi vật cũ bị xóa).
+     Đặt nằm trên đất giữa hai càng: đáy vật ngang đáy càng, đỉnh (0,06 m) cách đáy thân (~0,22 m) → không chạm thân. -->
+<sdf version='1.9'>
+  <model name='tai'>
+    <link name='link'>
+      <inertial>
+        <mass>0.5</mass>
+        <inertia>
+          <ixx>0.000567</ixx><iyy>0.000567</iyy><izz>0.000833</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name='visual'>
+        <geometry><box><size>0.10 0.10 0.06</size></box></geometry>
+        <material><diffuse>0.9 0.5 0.1 1</diffuse><ambient>0.9 0.5 0.1 1</ambient></material>
+      </visual>
+      <collision name='collision'>
+        <geometry><box><size>0.10 0.10 0.06</size></box></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

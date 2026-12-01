@@ -72,6 +72,21 @@
       <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>
       <motorType>velocity</motorType>
     </plugin>
+    <!-- Tải gắn/tách giữa chuyến (bộ thử chuẩn, 01/12/2026). Khớp cứng base_link ↔ model "tai" (link "link").
+         Khi model "tai" xuất hiện trong world, plugin gắn nó vào ngay tại vị trí tương đối lúc đó.
+         Tách: gz topic -t /x650/tai/tach -m gz.msgs.Empty -p ' '   ·  Gắn lại: /x650/tai/gan
+         Trạng thái: /x650/tai/trang_thai. Không có model "tai" thì plugin chỉ chờ, không ảnh hưởng chuyến bay.
+         KHÔNG xóa vật "tai" rồi tạo lại cùng tên: plugin không gắn lại được (thử 01/12/2026) → dùng tách / dời / gắn lại. -->
+    <plugin filename="gz-sim-detachable-joint-system"
+      name="gz::sim::systems::DetachableJoint">
+      <parent_link>base_link</parent_link>
+      <child_model>tai</child_model>
+      <child_link>link</child_link>
+      <detach_topic>/x650/tai/tach</detach_topic>
+      <attach_topic>/x650/tai/gan</attach_topic>
+      <output_topic>/x650/tai/trang_thai</output_topic>
+      <suppress_child_warning>true</suppress_child_warning>
+    </plugin>
     <plugin filename="MotorFailurePlugin"
       name="gz::sim::systems::MotorFailureSystem">
     </plugin>

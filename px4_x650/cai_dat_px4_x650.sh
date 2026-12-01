@@ -13,7 +13,7 @@ AF="$PX4_DIR/ROMFS/px4fmu_common/init.d-posix/airframes"
 [ -f "$AF/CMakeLists.txt" ] || { echo "LỖI: không thấy $AF/CMakeLists.txt"; exit 1; }
 
 # Chép (ghi đè bản cũ nếu có) và báo tệp nào khác bản trong repo trước khi ghi đè
-for m in x650_base x650; do
+for m in x650_base x650 tai_05; do
   if [ -d "$MODELS/$m" ] && ! diff -rq "$NGUON/models/$m" "$MODELS/$m" >/dev/null; then
     echo "Chú ý: $MODELS/$m khác bản trong repo, sẽ ghi đè bằng bản repo."
   fi

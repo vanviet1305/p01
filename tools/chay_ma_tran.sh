@@ -37,6 +37,12 @@ KB[${TEN_C1}_gio]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p dist_fx:=
 # Mômen nhiễu hằng 0,2 N.m quanh trục x (Bắc) của thế giới từ t = 15 s (≈ khối tâm lệch 6,8 mm: 0,2 / (3,0·9,81)).
 # Chọn < B_theta_R 0,3 để phép chiếu chống windup không cắt ước lượng θ̄_R. Hướng mũi Case I cố định nên tương đương mômen hệ thân.
 KB[${TEN_C1}_mom]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p dist_tx:=0.2 -p dist_t_on:=15.0"
+# TẢI THẬT 0,5 kg (DetachableJoint, vật "tai" gắn cứng dưới bụng, có khối lượng quán tính — khác *_tai05 chỉ là lực):
+#   *_mang05: gắn từ dưới đất, mang suốt chuyến (tải chưa biết ngay từ lúc cất cánh).
+#   *_tha05 : gắn từ dưới đất, thả tại t = 15 s (tải giảm đột ngột khi đang bám quỹ đạo).
+# Script gắn vật trước mỗi chuyến và cất ra bãi đỗ sau chuyến (gan_tai / cat_tai bên dưới).
+KB[${TEN_C1}_mang05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO"
+KB[${TEN_C1}_tha05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p tai_tach_t:=15.0"
 # Ca *_ekf: giống ca gốc nhưng bộ điều khiển dùng EKF2 (state_source:=px4); sai số thật ghi ở cột gt_pos_err.
 for k in "${!KB[@]}"; do KB[${k}_ekf]="${KB[$k]}"; done
 nguon() { case "$1" in *_ekf) echo px4;; *) echo gazebo;; esac; }
@@ -55,6 +61,46 @@ them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_t
   p02ki8) echo "-p ki:=8.0";;
   p11gR02) echo "-p B_theta_R:=0.3 -p gamma_R:=0.2";;  p11gR2) echo "-p B_theta_R:=0.3 -p gamma_R:=2.0";; *) echo "";; esac; }
 
+# Vật tải thật: chỉ các ca *_mang05*, *_tha05*.
+# KHÔNG xóa rồi tạo lại vật "tai": plugin DetachableJoint không gắn được vật mới cùng tên (thử 01/12/2026).
+# Cách làm: tạo vật MỘT LẦN mỗi phiên PX4; mỗi chuyến: tách → dời vật (đang nằm yên, có collision) xuống đất ngay dưới
+# bụng UAV → gắn lại. Sau chuyến: tách → dời ra bãi đỗ xa quỹ đạo.
+co_tai() { case "$1" in *_mang05*|*_tha05*) return 0;; *) return 1;; esac; }
+SDF_TAI="${PX4_DIR:-$HOME/PX4-Autopilot}/Tools/simulation/gz/models/tai_05/model.sdf"
+BAI_DO_TAI="x: -10, y: -10, z: 0.03"     # bãi đỗ vật khi không dùng (khung ENU của Gazebo)
+gui_tai() { gz topic -t "/x650/tai/$1" -m gz.msgs.Empty -p ' ' > /dev/null 2>&1; }   # $1 = tach | gan
+doi_tai() {   # $1 = "x: .., y: .., z: .."
+  gz service -s /world/default/set_pose --reqtype gz.msgs.Pose --reptype gz.msgs.Boolean --timeout 3000 \
+    --req "name: \"tai\", position: {$1}, orientation: {w: 1}" | grep -q "data: true"
+}
+# Dòng vị trí (x y z) của một model trong khung thế giới; rỗng nếu không có model.
+pose_model() { gz model -m "$1" -p 2>/dev/null | awk '/Pose/{getline; gsub(/[][]/,""); print $1, $2, $3; exit}'; }
+gan_tai() {
+  local p; p=$(pose_model x650_0); [ -n "$p" ] || { echo "LỖI: không đọc được vị trí x650_0"; return 1; }
+  set -- $p
+  # Tâm vật z = 0,03 m: nằm trên đất (đáy vật ngang đáy càng), giữa hai càng.
+  local vt="x: $1, y: $2, z: 0.03"
+  if [ -z "$(pose_model tai)" ]; then
+    # Lần đầu của phiên PX4: tạo vật → plugin tự gắn.
+    gz service -s /world/default/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean --timeout 3000 \
+      --req "sdf_filename: \"$SDF_TAI\", name: \"tai\", pose: {position: {$vt}}" \
+      | grep -q "data: true" || { echo "LỖI: không tạo được vật tai ($SDF_TAI)"; return 1; }
+    sleep 2
+    echo "Đã tạo vật tai (lần đầu của phiên PX4)"
+    return 0
+  fi
+  gui_tai tach; sleep 1
+  doi_tai "$vt" || { echo "LỖI: không dời được vật tai"; return 1; }
+  sleep 1
+  # Nghe trạng thái trong lúc gửi lệnh gắn: plugin chỉ phát khi trạng thái đổi.
+  local tt; tt=$(mktemp)
+  timeout 4 gz topic -e -t /x650/tai/trang_thai -n 1 > "$tt" 2>/dev/null &
+  sleep 0.5; gui_tai gan; wait
+  grep -q attached "$tt" || { echo "LỖI: plugin không báo 'attached' sau lệnh gắn ($(cat "$tt"))"; rm -f "$tt"; return 1; }
+  rm -f "$tt"; sleep 1
+}
+cat_tai() { gui_tai tach; sleep 3; doi_tai "$BAI_DO_TAI" > /dev/null; }
+
 tong=$(( SO_LAN * $(echo $THU_TU_BDK | wc -w) * $(echo $THU_TU_KB | wc -w) )); dem=0
 for lan in $(seq 1 "$SO_LAN"); do
   for kb in $THU_TU_KB; do
@@ -65,10 +111,12 @@ for lan in $(seq 1 "$SO_LAN"); do
         echo "[$dem/$tong] Đã có $csv, bỏ qua"; continue
       fi
       echo "[$dem/$tong] $(date +%H:%M:%S) Bay $csv"
+      if co_tai "$kb"; then gan_tai || exit 1; fi
       # shellcheck disable=SC2046
       timeout --signal=INT 120 ros2 run p01 uav_simple --ros-args -p controller:=$(ten_ctrl "$bdk") -p vehicle:=x650 \
         -p state_source:=$(nguon "$kb") ${KB[$kb]} $(them_bdk "$bdk") -p log_csv:="$csv" > "${csv%.csv}.log" 2>&1
       ma=$?
+      if co_tai "$kb"; then cat_tai; fi
       # Kiểm tra đã cất cánh thật: trong đoạn bay (stage 3) sai số vị trí phải < 1 m.
       # (25/11/2026: PX4 từ chối arm nhưng node vẫn chạy hết và ghi CSV sai, UAV nằm dưới đất, ex = 2 m.)
       if ! python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); e=[float(x['position_error']) for x in r if float(x['stage'])==3]; sys.exit(0 if e and max(e)<1.0 else 1)" "$csv" 2>/dev/null; then

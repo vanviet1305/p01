@@ -24,7 +24,7 @@ import numpy as np
 GOC = os.path.expanduser("~/báo/06_ket_qua (log, đồ thị Gazebo)/gazebo_logs/ma_tran_x650")
 _arg = next((a for a in sys.argv[1:] if not a.startswith("-")), "bo_thu_chuan")
 THU_MUC = os.environ.get("MA_TRAN_DIR", _arg if os.path.isabs(_arg) else os.path.join(GOC, _arg))
-MAU = re.compile(r"x650_(p01|p02|p06c|p06|p11g[xR]\d+|p11|p02ki\d+)_(c1(?:x\d+)?_(?:dung|m26|k11|tai05|gio|mom)(?:_ekf)?|tron_yaw(?:_ekf)?)_g(\d+)\.csv$")
+MAU = re.compile(r"x650_(p01|p02|p06c|p06|p11g[xR]\d+|p11|p02ki\d+)_(c1(?:x\d+)?_(?:dung|m26|k11|tai05|gio|mom|mang05|tha05)(?:_ekf)?|tron_yaw(?:_ekf)?)_g(\d+)\.csv$")
 
 
 def doc(duong_dan):
