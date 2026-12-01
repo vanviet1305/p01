@@ -7,7 +7,7 @@
 // Đầu vào: thời gian quỹ đạo, vị trí/hướng mũi lúc nhận quyền và cấu hình tốc độ.
 // Đầu ra: P01Reference gồm vị trí, các đạo hàm và hướng mũi mong muốn.
 // Đọc README.md của package để xem toàn bộ đường dữ liệu và kết quả đã chạy.
-#include "uav_research/p01_reference.hpp"
+#include "uav_research/chung/p01_reference.hpp"
 #include <algorithm>
 #include <array>
 #include <stdexcept>

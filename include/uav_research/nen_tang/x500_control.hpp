@@ -4,7 +4,7 @@
 // Đây là phần triển khai theo mô hình X500, tách khỏi công thức của P01 CDC.
 // Hàm ở đây chỉ tính toán; việc publish thực sự nằm trong p01_offboard_hover.cpp.
 
-#include "uav_research/p01_geometric_controller.hpp"
+#include "uav_research/nen_tang/p01_geometric_controller.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>

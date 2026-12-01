@@ -15,7 +15,10 @@ SO_LAN=${SO_LAN:-3}
 # giữa các luật điều khiển). TOC_DO=1.0 → các ca c1_* (bộ đã chạy 25/11); 0.5 → c1x05_*.
 TOC_DO=${TOC_DO:-0.5}
 if [ "$TOC_DO" = "1.0" ]; then TEN_C1=c1; else TEN_C1="c1x$(echo "$TOC_DO" | tr -d '.')"; fi
-OUT=~/"báo/06_ket_qua (log, đồ thị Gazebo)/gazebo_logs/ma_tran_x650"
+# THU_MUC: thư mục con trong ma_tran_x650 để ghi kết quả (mặc định bo_thu_chuan). Dữ liệu cũ P01/P02/P06/P11: nen_tang/.
+#   Ví dụ: THU_MUC=bo_thu_chuan/p07 BO="p07" bash …/chay_ma_tran.sh
+GOC=~/"báo/06_ket_qua (log, đồ thị Gazebo)/gazebo_logs/ma_tran_x650"
+OUT="$GOC/${THU_MUC:-bo_thu_chuan}"
 mkdir -p "$OUT"
 cd "$OUT" || exit 1
 

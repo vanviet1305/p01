@@ -1,14 +1,19 @@
 #pragma once
-// GIAO DIỆN CHUNG CHO CÁC BỘ ĐIỀU KHIỂN (P01, P02, P06, P11).
+// DANH SÁCH BỘ ĐIỀU KHIỂN: giao diện chung + bộ bọc (adapter) từng bài + hàm tạo theo tên (tao_bo_dieu_khien).
+// THÊM MỘT BÀI MỚI: (1) viết lõi trong thich_nghi/<bài>/; (2) thêm include + một nhánh trong tao_bo_dieu_khien
+// (và bộ bọc nếu cần). Không sửa node uav_simple, không sửa script.
+// Các bài hiện có: nen_tang/ P01, P02, P06; thich_nghi/ P11.
 // Mọi bộ nhận CÙNG trạng thái (P01State), CÙNG tham chiếu (P01Reference), CÙNG tham số UAV (P01Parameters)
 // và trả về lực f + mômen M (P01Control). Node uav_simple chỉ gọi qua giao diện này,
 // nên phân bổ rotor, quỹ đạo, ghi CSV là chung → so sánh công bằng giữa các bài.
 // Lõi toán của từng bài giữ nguyên trong tệp riêng (p01_geometric_controller.hpp, p02_controller.hpp);
 // tệp này chỉ "bọc" (adapter) chúng lại.
 
-#include "uav_research/p01_geometric_controller.hpp"
-#include "uav_research/p02_controller.hpp"
-#include "uav_research/p06_p11_controller.hpp"
+#include "uav_research/nen_tang/p01_geometric_controller.hpp"
+#include "uav_research/nen_tang/p02_controller.hpp"
+#include "uav_research/nen_tang/p06_controller.hpp"
+#include "uav_research/thich_nghi/p11/p11_controller.hpp"
+#include <functional>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -95,20 +100,20 @@ private:
     P02Controller ctrl_;
     P02Control last_;
 };
-// ===== P06 (decoupled = false) và P11 (decoupled = true): thích nghi hình học, xem p06_p11_controller.hpp =====
+// ===== P06 (nen_tang/p06_controller.hpp) và P11 (thich_nghi/p11/p11_controller.hpp): thích nghi hình học =====
 // θ̄_x, θ̄_R chỉ cập nhật khi node cho phép (integrate), đứng yên ở giai đoạn khác; xóa khi chạm đất.
 class AdaptiveCtrl : public Controller
 {
 public:
-    AdaptiveCtrl(bool decoupled, const AdaptiveGains &g) : decoupled_(decoupled), g_(g), ctrl_(decoupled) {}
+    AdaptiveCtrl(std::unique_ptr<AdaptiveGeometricController> ctrl, const AdaptiveGains &g) : g_(g), ctrl_(std::move(ctrl)) {}
 
-    std::string name() const override { return decoupled_ ? "p11" : "p06"; }
-    void reset() override { ctrl_.reset(); }
+    std::string name() const override { return ctrl_->name(); }
+    void reset() override { ctrl_->reset(); }
 
     P01Control compute(const P01State &state, const P01Parameters &p,
                        const P01Reference &r, double dt, bool integrate) override
     {
-        last_ = ctrl_.compute(state, p, g_, r, dt, integrate);
+        last_ = ctrl_->compute(state, p, g_, r, dt, integrate);
         return last_;
     }
 
@@ -154,9 +159,54 @@ public:
     }
 
 private:
-    bool decoupled_;
     AdaptiveGains g_;
-    AdaptiveGeometricController ctrl_;
+    std::unique_ptr<AdaptiveGeometricController> ctrl_;
     AdaptiveControl last_;
 };
+// ===== Hàm tạo bộ điều khiển theo tên =====
+// Đọc tham số riêng của bộ đã chọn qua hai hàm của node (khai báo tham số ROS khi gọi):
+// so(tên, mặc định) cho số thực, dung(tên, mặc định) cho đúng/sai.
+struct DocThamSo
+{
+    std::function<double(const std::string &, double)> so;
+    std::function<bool(const std::string &, bool)> dung;
+};
+
+inline std::unique_ptr<Controller> tao_bo_dieu_khien(const std::string &ten, const P01Parameters &p,
+                                                     double gain_mass, const DocThamSo &doc)
+{
+    if (ten == "p01")
+        return std::make_unique<P01Ctrl>();
+    if (ten == "p02")
+    {
+        // Hệ số P02 (mặc định xem P02Gains). ki mặc định = 1.0 * gain_mass_kg.
+        P02Gains g;
+        g.ki = doc.so("ki", 1.0 * gain_mass);
+        g.c1 = doc.so("c1", g.c1);
+        g.sigma = doc.so("sigma", g.sigma);
+        g.c2 = doc.so("c2", g.c2);
+        const double kI_xy = doc.so("kI_xy", g.kI.x());
+        const double kI_z = doc.so("kI_z", g.kI.z());
+        g.kI = Vector3(kI_xy, kI_xy, kI_z);
+        // use_integral:=false → tắt cộng dồn tích phân (còn lại khác P01 ở dạng mômen (26)).
+        return std::make_unique<P02Ctrl>(g, doc.dung("use_integral", true));
+    }
+    if (ten == "p06" || ten == "p11")
+    {
+        // Hệ số thích nghi. c1, c2, c3 mặc định tính từ điều kiện của bài với hệ số hiện tại (xem default_gains).
+        AdaptiveGains g = AdaptiveCtrl::default_gains(p);
+        g.gamma_x = doc.so("gamma_x", g.gamma_x);
+        g.gamma_R = doc.so("gamma_R", g.gamma_R);
+        g.B_theta_x = doc.so("B_theta_x", g.B_theta_x);
+        g.B_theta_R = doc.so("B_theta_R", g.B_theta_R);   // chống windup θ̄_R; mặc định tắt
+        g.c1 = doc.so("c1", g.c1);
+        g.c2 = doc.so("c2", g.c2);
+        g.c3 = doc.so("c3", g.c3);
+        std::unique_ptr<AdaptiveGeometricController> lo;
+        if (ten == "p11") lo = std::make_unique<P11Controller>();
+        else lo = std::make_unique<AdaptiveGeometricController>();
+        return std::make_unique<AdaptiveCtrl>(std::move(lo), g);
+    }
+    throw std::invalid_argument("controller phải là p01, p02, p06 hoặc p11");
+}
 } // namespace uav_research

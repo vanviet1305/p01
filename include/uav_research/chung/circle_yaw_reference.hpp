@@ -7,7 +7,7 @@
 //  Hướng mũi mong muốn b1d: tại t = 0 NHẢY lệch yaw_offset (mặc định π − 0,01 rad ≈ 179,4°, như R0 của tác giả),
 //    rồi quay đều với chu kỳ yaw_period (mặc định 40 s, như tác giả). Hết quỹ đạo thì giữ hướng cuối.
 //  Đây là ca P11 cần để thể hiện lợi thế tách yaw: sai số yaw lớn không được làm hỏng việc bám vị trí.
-#include "uav_research/x500_reference.hpp"
+#include "uav_research/chung/x500_reference.hpp"
 #include <cmath>
 #include <stdexcept>
 

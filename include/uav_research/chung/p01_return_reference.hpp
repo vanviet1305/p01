@@ -6,7 +6,7 @@
 // Dùng để đưa UAV về ngay trên điểm cất cánh trước khi hạ: mọi lần bay sau đều xuất phát từ gốc.
 // Lý do (log 21/11): sai số P01 tăng theo khoảng cách tới gốc (~−0,55 cm lệch Bắc mỗi mét về phía Đông).
 // Không phải một phần của bài P01/P02; chỉ là tiện ích thí nghiệm.
-#include "uav_research/p01_reference.hpp"
+#include "uav_research/chung/p01_reference.hpp"
 #include <algorithm>
 #include <stdexcept>
 

@@ -12,7 +12,7 @@
 // Vận tốc lớn nhất ≈ max(a·ω, 2·b·ω); gia tốc lớn nhất ≈ max(a·ω², 4·b·ω²).
 // Mặc định a = 1,5 m, b = 0,75 m, period = 10 s: v ≈ 0,94 m/s, gia tốc ≈ 1,2 m/s² (nhẹ hơn Case I 1×).
 // Giảm period để bay gắt hơn (gia tốc tỉ lệ 1/period²).
-#include "uav_research/x500_reference.hpp"
+#include "uav_research/chung/x500_reference.hpp"
 #include <cmath>
 #include <stdexcept>
 

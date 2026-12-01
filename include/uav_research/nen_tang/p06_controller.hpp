@@ -1,5 +1,8 @@
 #pragma once
-// P06 + P11: BỘ ĐIỀU KHIỂN HÌNH HỌC THÍCH NGHI (geometric adaptive controller).
+// P06: BỘ ĐIỀU KHIỂN HÌNH HỌC THÍCH NGHI (geometric adaptive controller) — tầng nen_tang.
+// Tệp này chứa phần CHUNG của P06 và P11 (vòng vị trí thích nghi θ̄_x, tư thế mong muốn R_c và đạo hàm,
+// chống windup θ̄_R) cùng luật tư thế LIÊN KẾT của P06. Luật tư thế TÁCH yaw của P11 nằm ở
+// thich_nghi/p11/p11_controller.hpp (lớp con ghi đè attitude_law). Tách 28/11/2026: chỉ di chuyển mã, không đổi công thức.
 //  P06: Goodarzi, Lee, Lee, "Geometric adaptive tracking control of a quadrotor UAV on SE(3)" (arXiv:1411.2986v1).
 //       Tư thế liên kết (coupled): sai số e_R trên SO(3), như P01/P02.
 //  P11: Gamagedara, Bisheban, Kaufman, Lee, "Geometric adaptive controls of a quadrotor UAV
@@ -22,9 +25,11 @@
 // Hệ số tư thế: dùng vector theo trục như P01 (attitude_scale, rate_scale của P01Parameters):
 //  P06: M = -kR∘e_R - kW∘e_W ...;  P11: k_b = kR.x, k_w = kW.x (cần kR.x ≈ kR.y), k_y = kR.z, k_wy = kW.z.
 
-#include "uav_research/p01_geometric_controller.hpp"
+#include "uav_research/nen_tang/p01_geometric_controller.hpp"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 namespace uav_research
 {
@@ -58,10 +63,24 @@ inline void deriv_unit(const Vector3 &q, const Vector3 &qd, const Vector3 &qdd, 
     udd = qdd / n - qd / n3 * (2.0 * qqd) - q / n3 * (qd.dot(qd) + q.dot(qdd)) + 3.0 * q / n5 * qqd * qqd;
 }
 
+// Đại lượng mà luật tư thế cần (đã tính xong ở phần chung của evaluate).
+struct AdaptiveAttitudeInput
+{
+    const P01State &s;
+    const P01Parameters &p;
+    const AdaptiveGains &g;
+    const Vector3 &th_R;
+    bool adapting;
+    Matrix3 Rc;
+    Vector3 Wc, Wc_dot, b3, b3c, b3c_d, b3c_dd, b1c;
+};
+
 class AdaptiveGeometricController
 {
 public:
-    explicit AdaptiveGeometricController(bool decoupled) : decoupled_(decoupled) {}
+    AdaptiveGeometricController() = default;
+    virtual ~AdaptiveGeometricController() = default;
+    virtual std::string name() const { return "p06"; }
     void reset() { theta_x_.setZero(); theta_R_.setZero(); }
     void set_theta(const Vector3 &tx, const Vector3 &tR) { theta_x_ = tx; theta_R_ = tR; }
 
@@ -86,7 +105,7 @@ public:
                              const P01Reference &r, const Vector3 &th_x, const Vector3 &th_R, bool adapting) const
     {
         AdaptiveControl o;
-        const Vector3 e1 = Vector3::UnitX(), e2 = Vector3::UnitY(), e3 = Vector3::UnitZ();
+        const Vector3 e3 = Vector3::UnitZ();
         const double m = p.m, gr = p.g;
         const Matrix3 &R = s.R;
         const Vector3 &W = s.omega;
@@ -148,57 +167,38 @@ public:
         o.eR = 0.5 * vee3(Rc.transpose() * R - R.transpose() * Rc);
         o.Psi = 0.5 * (Matrix3::Identity() - Rc.transpose() * R).trace();
 
-        const Vector3 kR = p.attitude_scale, kW = p.rate_scale;
-        const Matrix3 &J = p.J;
-        if (!decoupled_)
-        {
-            // ---- P06: tư thế liên kết (attitude_control_coupled.m), W_R = I ----
-            const Vector3 RtRcWc = R.transpose() * Rc * Wc;
-            o.eOmega = W - RtRcWc;
-            o.M = -kR.cwiseProduct(o.eR) - kW.cwiseProduct(o.eOmega) - th_R +
-                  hat3(RtRcWc) * J * RtRcWc + J * R.transpose() * Rc * Wc_dot;
-            o.theta_R_dot = adapting ? Vector3(g.gamma_R * (o.eOmega + g.c2 * o.eR)) : Vector3::Zero();
-        }
-        else
-        {
-            // ---- P11: roll/pitch trên S² + yaw trên S¹ (attitude_control.m), W_R = I ----
-            const Vector3 b1 = R * e1, b2 = R * e2;
-            const double W3 = b3.dot(Rc * Wc);
-            const double W3_dot = b3.dot(Rc * Wc_dot) + (R * hat3(W) * e3).dot(Rc * Wc);
-            const Vector3 w = W.x() * b1 + W.y() * b2;
-            const Vector3 b3_dot_w = hat3(w) * b3;
-            const Vector3 wd = hat3(b3c) * b3c_d;
-            const Vector3 wd_dot = hat3(b3c) * b3c_dd;
-            const Matrix3 hb3 = hat3(b3);
-            o.eb = hat3(b3c) * b3;
-            const Vector3 ew = w + hb3 * hb3 * wd;
-            const double J1 = J(0, 0), J3 = J(2, 2);
-            const Vector3 tau = -kR.x() * o.eb - kW.x() * ew - J1 * b3.dot(wd) * b3_dot_w - J1 * hb3 * hb3 * wd_dot -
-                                th_R.x() * b1 - th_R.y() * b2;
-            const double tau1 = b1.dot(tau), tau2 = b2.dot(tau);
-            o.ey = -b2.dot(b1c);
-            o.ewy = W.z() - W3;
-            o.M = Vector3(tau1 + J3 * W.z() * W.y(), tau2 - J3 * W.z() * W.x(),
-                          -kR.z() * o.ey - kW.z() * o.ewy - th_R.z() + J3 * W3_dot);
-            // e_Omega để ghi log và so sánh: dùng dạng như P06
-            o.eOmega = W - R.transpose() * Rc * Wc;
-            const Vector3 ew_c2eb = ew + g.c2 * o.eb;
-            o.theta_R_dot = adapting ? Vector3(g.gamma_R * Vector3(ew_c2eb.dot(b1), ew_c2eb.dot(b2), o.ewy + g.c3 * o.ey))
-                                     : Vector3::Zero();
-        }
+        attitude_law(AdaptiveAttitudeInput{s, p, g, th_R, adapting, Rc, Wc, Wc_dot, b3, b3c, b3c_d, b3c_dd, b1c}, o);
+
         // Chống windup θ̄_R (bổ sung của đồ án, không có trong P06/P11): phép chiếu giữ ‖θ̄_R‖ ≤ B_theta_R,
         // cùng dạng phép chiếu của θ̄_x. θ̄_R không có đạo hàm trong luật mômen nên không cần sửa gì thêm.
         if (adapting && th_R.norm() >= g.B_theta_R && th_R.dot(o.theta_R_dot) > 0.0)
             o.theta_R_dot -= th_R * th_R.dot(o.theta_R_dot) / th_R.squaredNorm();
-        if (!std::isfinite(o.f) || !o.M.allFinite()) throw std::runtime_error("P06/P11 control contains non-finite values");
+        if (!std::isfinite(o.f) || !o.M.allFinite()) throw std::runtime_error(name() + " control contains non-finite values");
         return o;
     }
 
     const Vector3 &theta_x() const { return theta_x_; }
     const Vector3 &theta_R() const { return theta_R_; }
 
+protected:
+    // Luật tư thế: đặt o.M, o.eOmega, o.theta_R_dot (và đại lượng ghi log riêng). Mặc định: P06 liên kết.
+    virtual void attitude_law(const AdaptiveAttitudeInput &in, AdaptiveControl &o) const
+    {
+        // ---- P06: tư thế liên kết (attitude_control_coupled.m), W_R = I ----
+        const Matrix3 &R = in.s.R;
+        const Vector3 &W = in.s.omega;
+        const Vector3 kR = in.p.attitude_scale, kW = in.p.rate_scale;
+        const Matrix3 &J = in.p.J;
+        const Matrix3 &Rc = in.Rc;
+        const Vector3 &Wc = in.Wc, &Wc_dot = in.Wc_dot;
+        const Vector3 RtRcWc = R.transpose() * Rc * Wc;
+        o.eOmega = W - RtRcWc;
+        o.M = -kR.cwiseProduct(o.eR) - kW.cwiseProduct(o.eOmega) - in.th_R +
+              hat3(RtRcWc) * J * RtRcWc + J * R.transpose() * Rc * Wc_dot;
+        o.theta_R_dot = in.adapting ? Vector3(in.g.gamma_R * (o.eOmega + in.g.c2 * o.eR)) : Vector3::Zero();
+    }
+
 private:
-    bool decoupled_;
     Vector3 theta_x_ = Vector3::Zero(), theta_R_ = Vector3::Zero();
 };
 } // namespace uav_research

@@ -22,12 +22,12 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "uav_research/p01_ground_session.hpp"
-#include "uav_research/p01_takeoff_reference.hpp"
-#include "uav_research/px4_topic.hpp"
-#include "uav_research/x500_control.hpp"
-#include "uav_research/x500_reference.hpp"
-#include "uav_research/p01_telemetry.hpp"
+#include "uav_research/chung/p01_ground_session.hpp"
+#include "uav_research/chung/p01_takeoff_reference.hpp"
+#include "uav_research/chung/px4_topic.hpp"
+#include "uav_research/nen_tang/x500_control.hpp"
+#include "uav_research/chung/x500_reference.hpp"
+#include "uav_research/nen_tang/p01_telemetry.hpp"
 
 
 // Phiên mới bắt đầu trên mặt đất khi UAV chưa arm và chưa ở Offboard.

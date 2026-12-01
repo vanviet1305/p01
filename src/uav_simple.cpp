@@ -33,17 +33,17 @@
 #include <limits>
 #include <memory>
 #include <string>
-#include "uav_research/px4_topic.hpp"
-#include "uav_research/p01_takeoff_reference.hpp"
-#include "uav_research/x500_reference.hpp"
-#include "uav_research/x500_control.hpp"
-#include "uav_research/p01_telemetry.hpp"
-#include "uav_research/p01_return_reference.hpp"
-#include "uav_research/p01_figure8_reference.hpp"
-#include "uav_research/circle_yaw_reference.hpp"
-#include "uav_research/gz_ground_truth.hpp"
-#include "uav_research/gz_wrench.hpp"
-#include "uav_research/controller_interface.hpp"
+#include "uav_research/chung/px4_topic.hpp"
+#include "uav_research/chung/p01_takeoff_reference.hpp"
+#include "uav_research/chung/x500_reference.hpp"
+#include "uav_research/nen_tang/x500_control.hpp"
+#include "uav_research/nen_tang/p01_telemetry.hpp"
+#include "uav_research/chung/p01_return_reference.hpp"
+#include "uav_research/chung/p01_figure8_reference.hpp"
+#include "uav_research/chung/circle_yaw_reference.hpp"
+#include "uav_research/chung/gz_ground_truth.hpp"
+#include "uav_research/chung/gz_wrench.hpp"
+#include "uav_research/danh_sach_bdk.hpp"
 
 using namespace uav_research;
 using Odom = px4_msgs::msg::VehicleOdometry;
@@ -178,41 +178,11 @@ public:
         }
         // Chọn bộ điều khiển. Tham số riêng của từng bộ chỉ được khai báo khi chọn bộ đó.
         const auto controller = declare_parameter<std::string>("controller", "p01");
-        if (controller == "p01")
-        {
-            ctrl_ = std::make_unique<P01Ctrl>();
-        }
-        else if (controller == "p02")
-        {
-            // Hệ số P02 (mặc định xem P02Gains). ki mặc định = 1.0 * gain_mass_kg.
-            P02Gains g;
-            g.ki = declare_parameter<double>("ki", 1.0 * gain_mass_);
-            g.c1 = declare_parameter<double>("c1", g.c1);
-            g.sigma = declare_parameter<double>("sigma", g.sigma);
-            g.c2 = declare_parameter<double>("c2", g.c2);
-            const double kI_xy = declare_parameter<double>("kI_xy", g.kI.x());
-            const double kI_z = declare_parameter<double>("kI_z", g.kI.z());
-            g.kI = Vector3(kI_xy, kI_xy, kI_z);
-            // use_integral:=false → tắt cộng dồn tích phân (còn lại khác P01 ở dạng mômen (26)).
-            ctrl_ = std::make_unique<P02Ctrl>(g, declare_parameter<bool>("use_integral", true));
-        }
-        else if (controller == "p06" || controller == "p11")
-        {
-            // Hệ số thích nghi. c1, c2, c3 mặc định tính từ điều kiện của bài với hệ số hiện tại (xem default_gains).
-            AdaptiveGains g = AdaptiveCtrl::default_gains(params_);
-            g.gamma_x = declare_parameter<double>("gamma_x", g.gamma_x);
-            g.gamma_R = declare_parameter<double>("gamma_R", g.gamma_R);
-            g.B_theta_x = declare_parameter<double>("B_theta_x", g.B_theta_x);
-            g.B_theta_R = declare_parameter<double>("B_theta_R", g.B_theta_R);   // chống windup θ̄_R; mặc định tắt
-            g.c1 = declare_parameter<double>("c1", g.c1);
-            g.c2 = declare_parameter<double>("c2", g.c2);
-            g.c3 = declare_parameter<double>("c3", g.c3);
-            ctrl_ = std::make_unique<AdaptiveCtrl>(controller == "p11", g);
-        }
-        else
-        {
-            throw std::invalid_argument("controller phải là p01, p02, p06 hoặc p11");
-        }
+        // Danh sách bộ điều khiển và tham số riêng của từng bộ: include/uav_research/danh_sach_bdk.hpp.
+        DocThamSo doc;
+        doc.so = [this](const std::string &n, double d) { return declare_parameter<double>(n, d); };
+        doc.dung = [this](const std::string &n, bool d) { return declare_parameter<bool>(n, d); };
+        ctrl_ = tao_bo_dieu_khien(controller, params_, gain_mass_, doc);
 
         // 3 publisher gửi vào PX4 (/fmu/in) + telemetry cho rqt_plot/RViz.
         motor_pub_ = create_publisher<Motors>(px4_topic<Motors>("/fmu/in/actuator_motors"), rclcpp::SensorDataQoS());

@@ -29,7 +29,7 @@ find_package(visualization_msgs REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(eigen3_cmake_module REQUIRED)
 find_package(Eigen3 REQUIRED NO_MODULE)
-# gz-transport/gz-msgs (Gazebo Harmonic): p01_simple/p02_simple đọc trạng thái thật khi state_source:=gazebo.
+# gz-transport/gz-msgs (Gazebo Harmonic): uav_simple đọc trạng thái thật (state_source:=gazebo) và đặt nhiễu ngoài.
 find_package(gz-transport13 REQUIRED)
 find_package(gz-msgs10 REQUIRED)
 
@@ -93,21 +93,9 @@ target_link_libraries(p01_path_visualizer Eigen3::Eigen)
 install(TARGETS p01_path_visualizer
   DESTINATION lib/${PROJECT_NAME}
 )
-# Node P01 đơn giản để học: cùng lõi toán, bỏ lớp an toàn. Chỉ dùng trong Gazebo.
-add_executable(p01_simple src/p01_simple.cpp)
-target_include_directories(p01_simple PRIVATE include)
-ament_target_dependencies(p01_simple rclcpp px4_msgs geometry_msgs std_msgs)
-target_link_libraries(p01_simple Eigen3::Eigen gz-transport13::gz-transport13 gz-msgs10::gz-msgs10)
-install(TARGETS p01_simple DESTINATION lib/${PROJECT_NAME})
-
-# Node P02 đơn giản (PID hình học, arXiv:1304.6765v1): chép p01_simple, đổi lõi sang P02Controller. Chỉ dùng trong Gazebo.
-add_executable(p02_simple src/p02_simple.cpp)
-target_include_directories(p02_simple PRIVATE include)
-ament_target_dependencies(p02_simple rclcpp px4_msgs geometry_msgs std_msgs)
-target_link_libraries(p02_simple Eigen3::Eigen gz-transport13::gz-transport13 gz-msgs10::gz-msgs10)
-install(TARGETS p02_simple DESTINATION lib/${PROJECT_NAME})
-
-# Node chung uav_simple: chọn bộ điều khiển bằng controller:=p01|p02 (giao diện controller_interface.hpp). Chỉ dùng trong Gazebo.
+# Node chung uav_simple: chọn bộ điều khiển bằng controller:=<tên> (danh sách trong include/uav_research/danh_sach_bdk.hpp).
+# Header chia tầng: chung/ (quỹ đạo, Gazebo, PX4), nen_tang/ (P01, P02, P06), thich_nghi/<bài>/. Chỉ dùng trong Gazebo.
+# p01_simple, p02_simple đã bỏ 28/11/2026 (trùng chức năng uav_simple; mã còn trong Git, tag nen-tang-v1).
 add_executable(uav_simple src/uav_simple.cpp)
 target_include_directories(uav_simple PRIVATE include)
 ament_target_dependencies(uav_simple rclcpp px4_msgs geometry_msgs std_msgs)

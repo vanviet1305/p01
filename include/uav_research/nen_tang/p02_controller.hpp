@@ -10,7 +10,7 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "uav_research/p01_geometric_controller.hpp"  // hat3, vee3, normalized_with_derivatives, P01State...
+#include "uav_research/nen_tang/p01_geometric_controller.hpp"  // hat3, vee3, normalized_with_derivatives, P01State...
 
 namespace uav_research
 {

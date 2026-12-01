@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VẼ SO SÁNH 4 BỘ ĐIỀU KHIỂN (P01, P02, P06, P11) TRÊN TỪNG KỊCH BẢN — x650, ma trận thí nghiệm.
 
-Đọc gazebo_logs/ma_tran_x650/x650_<bộ>_<kịch bản>_g<lần>.csv, ghi hình vào ma_tran_x650/do_thi/:
+Đọc ma_tran_x650/<thư mục>/x650_<bộ>_<kịch bản>_g<lần>.csv (thư mục mặc định bo_thu_chuan, ví dụ: python3 ve_so_sanh.py nen_tang), ghi hình vào <thư mục>/do_thi/:
   1. so_sanh_<kịch bản>.png: ‖e_x‖(t) của 4 bộ (lần 1) trong đoạn bay quỹ đạo, đánh dấu lúc nhiễu bật;
      kịch bản tròn + yaw thêm hình Ψ(t) (sai số tư thế) để thấy yaw hội tụ.
   2. cot_rms.png: cột RMS (TB ± ĐLC của các lần) theo kịch bản × bộ điều khiển — bảng tổng kết một hình.
@@ -12,6 +12,7 @@ Cách dùng: python3 ~/ros2_px4_ws/src/p01/tools/ve_so_sanh.py
 import csv
 import glob
 import os
+import sys
 import re
 from collections import defaultdict
 
@@ -20,7 +21,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-THU_MUC = os.path.expanduser("~/báo/06_ket_qua (log, đồ thị Gazebo)/gazebo_logs/ma_tran_x650")
+# Thư mục dữ liệu: tham số dòng lệnh (thư mục con trong ma_tran_x650, hoặc đường dẫn đầy đủ), mặc định bo_thu_chuan.
+#   python3 tong_hop_ma_tran.py nen_tang      → đọc ma_tran_x650/nen_tang
+GOC = os.path.expanduser("~/báo/06_ket_qua (log, đồ thị Gazebo)/gazebo_logs/ma_tran_x650")
+_arg = next((a for a in sys.argv[1:] if not a.startswith("-")), "bo_thu_chuan")
+THU_MUC = os.environ.get("MA_TRAN_DIR", _arg if os.path.isabs(_arg) else os.path.join(GOC, _arg))
 RA = os.path.join(THU_MUC, "do_thi")
 BO = ["p01", "p02", "p06", "p11"]
 MAU = {"p01": "#7f7f7f", "p02": "#1f77b4", "p06": "#2ca02c", "p11": "#d62728"}
