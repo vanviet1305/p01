@@ -265,6 +265,13 @@ private:
     void loop()
     {
         const auto tick = std::chrono::steady_clock::now();
+        // Mốc thời gian lấy từ LẦN CHẠY ĐẦU của vòng lặp, không phải lúc dựng node (sửa 01/12/2026): có lần vòng lặp
+        // bắt đầu trễ 4,2 s sau constructor → node gửi offboard + arm cùng lúc và tham chiếu cất cánh đã đi trước
+        // 2,2 s khi UAV còn trên đất → vọt 55 cm lúc cất cánh (x650_p02ki8_c1x05_tre25_g1_LOI).
+        if (!da_chay_) { start_ = tick; last_loop_ = tick; da_chay_ = true; }
+        // Vòng lặp bị treo > 0,2 s (máy bận): cảnh báo để biết chuyến đó không sạch.
+        if (std::chrono::duration<double>(tick - last_loop_).count() > 0.2)
+            RCLCPP_WARN(get_logger(), "Vòng điều khiển bị trễ %.2f s", std::chrono::duration<double>(tick - last_loop_).count());
         const double now = std::chrono::duration<double>(tick - start_).count();
         const double dt = std::chrono::duration<double>(tick - last_loop_).count();   // bước tích phân thực tế
         last_loop_ = tick;
@@ -571,6 +578,7 @@ private:
     bool landing_ = false, sent_disarm_ = false;
     Vector3 last_ref_x_ = Vector3::Zero(), land_start_ = Vector3::Zero(), ground_ = Vector3::Zero();
     std::chrono::steady_clock::time_point start_, last_loop_;
+    bool da_chay_ = false;   // vòng lặp đã chạy lần nào chưa (đặt mốc start_)
     std::ofstream log_;
     // Kết nối ROS
     rclcpp::Publisher<Motors>::SharedPtr motor_pub_;

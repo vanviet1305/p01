@@ -94,6 +94,12 @@ public:
             const double h = std::min(dt, 0.05);
             theta_x_ += h * out.theta_x_dot;
             theta_R_ += h * out.theta_R_dot;
+            // Phép chiếu RỜI RẠC (sửa 01/12/2026): phép chiếu liên tục trong evaluate() chỉ bỏ thành phần hướng ra
+            // ngoài của θ̄̇; với Euler, bước tiếp tuyến vẫn làm ‖θ̄‖² tăng h²‖θ̄̇‖² mỗi bước → khi dao động mạnh θ̄
+            // trôi vượt biên (đo được ‖θ̄_R‖ 0,57 > 0,3 và ‖θ̄_x‖ 12,2 > 10 ở P11 γ_x 16 + trễ 25 ms). Kéo về biên.
+            // Không đổi gì khi θ̄ nằm trong biên (mọi ca bộ thử 01/12 không chạm biên).
+            if (theta_x_.norm() > g.B_theta_x) theta_x_ *= g.B_theta_x / theta_x_.norm();
+            if (theta_R_.norm() > g.B_theta_R) theta_R_ *= g.B_theta_R / theta_R_.norm();
         }
         return out;
     }
