@@ -2,7 +2,7 @@
 // DANH SÁCH BỘ ĐIỀU KHIỂN: giao diện chung + bộ bọc (adapter) từng bài + hàm tạo theo tên (tao_bo_dieu_khien).
 // THÊM MỘT BÀI MỚI: (1) viết lõi trong thich_nghi/<bài>/; (2) thêm include + một nhánh trong tao_bo_dieu_khien
 // (và bộ bọc nếu cần). Không sửa node uav_simple, không sửa script.
-// Các bài hiện có: nen_tang/ P01, P02, P06; thich_nghi/ P11.
+// Các bài hiện có: nen_tang/ P01, P02, P06; thich_nghi/ P07, P11.
 // Mọi bộ nhận CÙNG trạng thái (P01State), CÙNG tham chiếu (P01Reference), CÙNG tham số UAV (P01Parameters)
 // và trả về lực f + mômen M (P01Control). Node uav_simple chỉ gọi qua giao diện này,
 // nên phân bổ rotor, quỹ đạo, ghi CSV là chung → so sánh công bằng giữa các bài.
@@ -13,6 +13,7 @@
 #include "uav_research/nen_tang/p02_controller.hpp"
 #include "uav_research/nen_tang/p06_controller.hpp"
 #include "uav_research/thich_nghi/p11/p11_controller.hpp"
+#include "uav_research/thich_nghi/p07/p07_controller.hpp"
 #include <functional>
 #include <cmath>
 #include <cstdio>
@@ -163,6 +164,55 @@ private:
     std::unique_ptr<AdaptiveGeometricController> ctrl_;
     AdaptiveControl last_;
 };
+// ===== P07e (thich_nghi/p07/p07_controller.hpp): Antonelli và cộng sự, bản Euler + PD đúng cấu trúc bài =====
+// (phân kỳ trên X650, giữ để ghi lỗ hổng; bản so sánh là "p07" trên khung hình học, dùng AdaptiveCtrl)
+class P07Ctrl : public Controller
+{
+public:
+    explicit P07Ctrl(const P07Gains &g) : g_(g) {}
+
+    std::string name() const override { return "p07e"; }
+    void reset() override { ctrl_.reset(); }
+
+    P01Control compute(const P01State &state, const P01Parameters &p,
+                       const P01Reference &r, double dt, bool integrate) override
+    {
+        last_ = ctrl_.compute(state, p, g_, r, dt, integrate);
+        return last_;
+    }
+
+    std::string csv_header() const override
+    {
+        return ",gz_hat,gxy_x,gxy_y,rC_x,rC_y,phi,theta,psi,phi_d,theta_d,psi_d";
+    }
+    void csv_row(std::ostream &o) const override
+    {
+        o << ',' << last_.gz_hat << ',' << last_.gxy_hat.x() << ',' << last_.gxy_hat.y() << ',' << last_.rC_hat.x()
+          << ',' << last_.rC_hat.y();
+        for (int i = 0; i < 3; ++i) o << ',' << last_.eul[i];
+        for (int i = 0; i < 3; ++i) o << ',' << last_.eul_d[i];
+    }
+    std::string status() const override
+    {
+        char b[112];
+        std::snprintf(b, sizeof b, " gz=%.2f gxy=(%.2f,%.2f) rC=(%.4f,%.4f)", last_.gz_hat, last_.gxy_hat.x(),
+                      last_.gxy_hat.y(), last_.rC_hat.x(), last_.rC_hat.y());
+        return b;
+    }
+    std::string describe() const override
+    {
+        char b[220];
+        std::snprintf(b, sizeof b, "lambda=(%.3f,%.3f) kv=(%.3f,%.3f) gamma=(%.3f,%.3f) k_rC=%.5f ff=%d d_err=%d B_rC=%.3f tilt_max=%.2f",
+                      g_.lambda_xy, g_.lambda_z, g_.kv_xy, g_.kv_z, g_.gamma_xy, g_.gamma_z, g_.k_rC, (int)g_.ff, (int)g_.d_err,
+                      g_.B_rC, g_.tilt_max);
+        return b;
+    }
+
+private:
+    P07Gains g_;
+    P07Controller ctrl_;
+    P07Control last_;
+};
 // ===== Hàm tạo bộ điều khiển theo tên =====
 // Đọc tham số riêng của bộ đã chọn qua hai hàm của node (khai báo tham số ROS khi gọi):
 // so(tên, mặc định) cho số thực, dung(tên, mặc định) cho đúng/sai.
@@ -207,6 +257,40 @@ inline std::unique_ptr<Controller> tao_bo_dieu_khien(const std::string &ten, con
         else lo = std::make_unique<AdaptiveGeometricController>();
         return std::make_unique<AdaptiveCtrl>(std::move(lo), g);
     }
-    throw std::invalid_argument("controller phải là p01, p02, p06 hoặc p11");
+    if (ten == "p07e")
+    {
+        // Phần tuyến tính GHÉP BẰNG P01 để so sánh công bằng: k_v·s = k_v·ė̃ + k_v·λ·ẽ ⇒ k_v = kv, λ = kx/kv.
+        // PD tư thế dùng hệ số tư thế của P01: k_p = kR (attitude_scale), k_d = kW (rate_scale).
+        // gamma_x = 1/k_γ cho cả độ cao và ngang (cùng thang với γ_x của P11 và k_i của P02 trong quy tắc chỉnh hệ số).
+        // k_rC mặc định: tốc độ thích nghi mômen tương đương P11, k_rC·m·g = γ_R·c2 (γ_R = 0,5).
+        P07Gains g;
+        g.kv_z = g.kv_xy = p.kv;
+        g.lambda_z = g.lambda_xy = p.kx / p.kv;
+        g.kp = p.attitude_scale;
+        g.kd = p.rate_scale;
+        g.gamma_z = g.gamma_xy = doc.so("gamma_x", 2.0);
+        const double c2 = AdaptiveCtrl::default_gains(p).c2;
+        g.k_rC = doc.so("k_rC", 0.5 * c2 / (p.m * p.g));
+        g.ff = doc.dung("p07_ff", true);
+        // p07_d_err: D theo sai số (xem (e) trong p07_controller.hpp). false = bản 01/12 đã phân kỳ trên X650.
+        g.d_err = doc.dung("p07_d_err", true);
+        g.B_rC = doc.so("B_rC", g.B_rC);
+        g.tilt_max = doc.so("tilt_max", g.tilt_max);
+        return std::make_unique<P07Ctrl>(g);
+    }
+    if (ten == "p07")
+    {
+        // P07 trên khung hình học (xem cuối thich_nghi/p07/p07_controller.hpp). Vòng vị trí = P06 (gamma_x, c1);
+        // ô θ̄_R chứa r̂_C (m): gamma_R = k_rC, B_theta_R = chặn ‖r̂_C‖ (m).
+        // k_rC mặc định: tốc độ bù mômen tương đương P06/P11, k_rC·m·g = γ_R·c2 (γ_R = 0,5).
+        AdaptiveGains g = AdaptiveCtrl::default_gains(p);
+        g.gamma_x = doc.so("gamma_x", g.gamma_x);
+        g.B_theta_x = doc.so("B_theta_x", g.B_theta_x);
+        g.c1 = doc.so("c1", g.c1);
+        g.gamma_R = doc.so("k_rC", 0.5 * g.c2 / (p.m * p.g));
+        g.B_theta_R = doc.so("B_rC", 0.10);
+        return std::make_unique<AdaptiveCtrl>(std::make_unique<P07GeoController>(), g);
+    }
+    throw std::invalid_argument("controller phải là p01, p02, p06, p07, p07e hoặc p11");
 }
 } // namespace uav_research

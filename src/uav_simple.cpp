@@ -1,4 +1,4 @@
-// NODE CHUNG uav_simple — CHỌN BỘ ĐIỀU KHIỂN BẰNG controller:=p01|p02|p06|p11, CHỈ DÙNG TRONG GAZEBO
+// NODE CHUNG uav_simple — CHỌN BỘ ĐIỀU KHIỂN BẰNG controller:=p01|p02|p06|p07|p11, CHỈ DÙNG TRONG GAZEBO
 //
 // Gộp p01_simple và p02_simple (chép từ p02_simple, 25/11/2026). Phần luật điều khiển gọi qua giao diện
 // Controller (controller_interface.hpp); mọi phần còn lại (giai đoạn bay, quỹ đạo, phân bổ rotor, CSV) dùng chung.

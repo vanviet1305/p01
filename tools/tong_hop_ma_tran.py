@@ -40,7 +40,7 @@ _arg = next((a for a in sys.argv[1:] if not a.startswith("-")), "bo_thu_chuan")
 THU_MUC = os.environ.get("MA_TRAN_DIR", _arg if os.path.isabs(_arg) else os.path.join(GOC, _arg))
 B_THETA_R = 0.3          # chặn chiếu θ̄_R dùng cho P06/P11 trong chay_ma_tran.sh
 NG = {"e_max": 15.0, "e_cuoi": 2.0, "t_ph": 5.0, "bh_lt": 0.5, "ha_ngang": 15.0, "psi_ha": 0.5}
-MAU = re.compile(r"x650_(p01|p02|p06c|p06|p11g[xR]\d+|p11|p02ki\d+)_(c1(?:x\d+)?_(?:dung|m26|k11|tai05|gio|mom|mang05|tha05|lech05|loe|tre|tre25)(?:_ekf)?|tron_yaw(?:_ekf)?)_g(\d+)\.csv$")
+MAU = re.compile(r"x650_(p01|p02|p06c|p06gx\d+|p06|p07gx\d+|p07gR\d+|p07enf|p07e|p07|p11gx\d+R0|p11g[xR]\d+|p11|p02ki\d+)_(c1(?:x\d+)?_(?:dung|m26|k11|tai05|gio|mom|mang05|tha05|lech05|loe|tre|tre25)(?:_ekf)?|tron_yaw(?:_ekf)?)_g(\d+)\.csv$")
 
 
 def doc(duong_dan):

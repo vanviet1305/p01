@@ -64,15 +64,25 @@ THU_TU_BDK=${BO:-"p01 p02 p06 p11"}
 #   p11gx05 / p11gx8: P11 với gamma_x 0,5 / 8 (mặc định 2); p11gR02 / p11gR2: P11 với gamma_R 0,2 / 2 (mặc định 0,5).
 #   p02ki8: P02 với ki = 8 (mặc định 1·m = 3), cùng hệ số tích phân lực với P11 gamma_x = 8 (so sánh công bằng).
 #   Quét mức chung: BO="p11gx2 p11gx4 p11gx8 p11gx16 p02ki2 p02ki4 p02ki8 p02ki16"
-ten_ctrl() { case "$1" in p06c) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; *) echo "$1";; esac; }
+#   P07 (khung hình học): BO="p07gx2 p07gx4 p07gx8 p07gx16" (quét), p07 (gamma_x 2). Bản Euler đúng bài: p07e, p07enf.
+ten_ctrl() { case "$1" in p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; *) echo "$1";; esac; }
 # P06/P11: chặn ‖θ̄_R‖ ≤ 0,3 N.m (chống windup, xem NHAT_KY 25/11)
 them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_theta_R:=0.3 -p c2:=1.96";;
   p11gx05) echo "-p B_theta_R:=0.3 -p gamma_x:=0.5";;  p11gx8) echo "-p B_theta_R:=0.3 -p gamma_x:=8.0";;
   p02ki8) echo "-p ki:=8.0";;
   p11gR02) echo "-p B_theta_R:=0.3 -p gamma_R:=0.2";;  p11gR2) echo "-p B_theta_R:=0.3 -p gamma_R:=2.0";;
+  # p11gx<N>R0 (05/12/2026): P11 γ_x = N, TẮT thích nghi mômen (γ_R = 0) — kiểm θ̄_R có phải nguyên nhân lật ở tre25.
+  p11gx[0-9]*R0) n=${1#p11gx}; echo "-p B_theta_R:=0.3 -p gamma_x:=${n%R0}.0 -p gamma_R:=0.0";;
   # Quét hệ số tích phân lực chung (01/12/2026): p11gx<N> → gamma_x = N, p02ki<N> → ki = N (N nguyên, vd p11gx16, p02ki2).
   p11gx[0-9]*) echo "-p B_theta_R:=0.3 -p gamma_x:=${1#p11gx}.0";;
   p02ki[0-9]*) echo "-p ki:=${1#p02ki}.0";;
+  # P07 (02/12/2026): p07gx<N> → gamma_x = N; p07e = bản Euler + PD; p07enf = p07e không feedforward (đúng nguyên văn (24), (28)).
+  p07gx[0-9]*) echo "-p gamma_x:=${1#p07gx}.0";;
+  # p06gx<N> (05/12/2026): P06 với gamma_x = N — tách nguyên nhân P11 lật ở tre25 khi γ_x ≥ 4.
+  p06gx[0-9]*) echo "-p B_theta_R:=0.3 -p gamma_x:=${1#p06gx}.0";;
+  p07enf) echo "-p p07_ff:=false";;  p07e) echo "";;
+  # p07gR<N>: k_rC = N/1000 (vd p07gR86 → 0,086)
+  p07gR[0-9]*) echo "-p k_rC:=$(awk "BEGIN{print ${1#p07gR}/1000}")";;
   *) echo "";; esac; }
 
 # Vật tải thật: chỉ các ca *_mang05*, *_tha05*.
