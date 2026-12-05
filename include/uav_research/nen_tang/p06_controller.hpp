@@ -42,6 +42,9 @@ struct AdaptiveGains
     double gamma_R = 0.1;     // tốc độ thích nghi mômen
     double B_theta_x = 10.0;  // chặn ‖θ̄_x‖ (N) của phép chiếu (projection)
     double B_theta_R = 1e9;   // chặn ‖θ̄_R‖ (N.m), CHỐNG WINDUP (không có trong bài; mặc định = tắt)
+    // k_eW (05/12/2026, thí nghiệm C): trọng số số hạng sai số vận tốc góc trong luật θ̄_R. 1 = đúng bài (P06, P11);
+    // 0 = chỉ dùng sai số góc (như ṙ_C của P07). KHÔNG có trong bài; đổi khác 1 thì mất chứng minh Lyapunov gốc.
+    double k_eW = 1.0;
 };
 
 struct AdaptiveControl : P01Control
@@ -201,7 +204,7 @@ protected:
         o.eOmega = W - RtRcWc;
         o.M = -kR.cwiseProduct(o.eR) - kW.cwiseProduct(o.eOmega) - in.th_R +
               hat3(RtRcWc) * J * RtRcWc + J * R.transpose() * Rc * Wc_dot;
-        o.theta_R_dot = in.adapting ? Vector3(in.g.gamma_R * (o.eOmega + in.g.c2 * o.eR)) : Vector3::Zero();
+        o.theta_R_dot = in.adapting ? Vector3(in.g.gamma_R * (in.g.k_eW * o.eOmega + in.g.c2 * o.eR)) : Vector3::Zero();
     }
 
 private:

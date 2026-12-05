@@ -252,6 +252,7 @@ inline std::unique_ptr<Controller> tao_bo_dieu_khien(const std::string &ten, con
         g.c1 = doc.so("c1", g.c1);
         g.c2 = doc.so("c2", g.c2);
         g.c3 = doc.so("c3", g.c3);
+        g.k_eW = doc.so("k_eW", g.k_eW);   // trọng số e_Ω trong luật θ̄_R (thí nghiệm C); 1 = đúng bài
         std::unique_ptr<AdaptiveGeometricController> lo;
         if (ten == "p11") lo = std::make_unique<P11Controller>();
         else lo = std::make_unique<AdaptiveGeometricController>();

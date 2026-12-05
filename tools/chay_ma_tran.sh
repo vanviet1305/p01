@@ -47,11 +47,27 @@ KB[${TEN_C1}_tha05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p tai_tac
 #             mômen 0,5·9,81·0,04 ≈ 0,20 N.m quay theo thân (khác *_mom: mômen hằng trong hệ thế giới, không có khối lượng).
 KB[${TEN_C1}_lech05]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO"
 # Cơ cấu chấp hành (node đổi lệnh rotor sau phân bổ, bộ điều khiển không biết):
+# (06/12/2026) awk luôn chạy LC_ALL=C: locale tiếng Việt in "0,1" → ROS nhận chuỗi, node chết (InvalidParameterType).
 #   *_loe: rotor 0 còn 90 % lực từ t = 15 s.   *_tre: thêm trễ bậc 1 τ = 0,05 s cho mọi rotor suốt chuyến.
 KB[${TEN_C1}_loe]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p loe_motor:=0 -p loe_eta:=0.9 -p loe_t_on:=15.0"
 KB[${TEN_C1}_tre]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.05"
 # 01/12/2026: P11 MẤT ỔN ĐỊNH ở τ = 0,05 s (dao động roll ~1,4 Hz tăng dần từ lúc cất cánh, lật ở t ≈ 9 s) → *_tre25: τ = 0,025 s.
 KB[${TEN_C1}_tre25]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.025"
+# ===== THÍ NGHIỆM PHÂN BIỆT (05/12/2026, xem GHI_CHU_CHUNG "Thay đổi cách thí nghiệm") =====
+# B2 — biên độ tải lệch: cùng vật 0,5 kg (plugin chỉ gắn được vật tên "tai"), chỉ đổi độ lệch d theo trục x thân.
+#   r_C = 0,5·d/3,5; r_C/l (l = 0,23 m): lech05 d 4 cm → 2,5 %; lech13 d 13 cm → 8 %; lech26 d 26 cm → 16 %.
+#   Mômen quanh GC lúc treo 0,5·9,81·d: 0,20 / 0,64 / 1,28 N.m (P11 chặn B_theta_R 0,3 → dùng thêm p11B2).
+#   *_lechNNt: như lechNN nhưng thả tải ở t = 15 s (mất cả khối lượng lẫn lệch khối tâm).
+KB[${TEN_C1}_lech13]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO"
+KB[${TEN_C1}_lech26]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO"
+KB[${TEN_C1}_lech13t]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p tai_tach_t:=15.0"
+KB[${TEN_C1}_lech26t]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p tai_tach_t:=15.0"
+# B1 — f biến thiên, r_C cố định: treo, z hình sin A 0,5 m, chu kỳ 2 s, 8 chu kỳ (f ≈ m(9,81 ± 4,9)).
+#   zsin_dung: không tải (mốc); zsin_lech13: tải lệch 13 cm.
+KB[zsin_dung]="-p reference_mode:=z_sin"
+KB[zsin_lech13]="-p reference_mode:=z_sin"
+# C — trễ lớn hơn: τ = 0,04 s.
+KB[${TEN_C1}_tre40]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.04"
 # Ca *_ekf: giống ca gốc nhưng bộ điều khiển dùng EKF2 (state_source:=px4); sai số thật ghi ở cột gt_pos_err.
 for k in "${!KB[@]}"; do KB[${k}_ekf]="${KB[$k]}"; done
 nguon() { case "$1" in *_ekf) echo px4;; *) echo gazebo;; esac; }
@@ -65,12 +81,20 @@ THU_TU_BDK=${BO:-"p01 p02 p06 p11"}
 #   p02ki8: P02 với ki = 8 (mặc định 1·m = 3), cùng hệ số tích phân lực với P11 gamma_x = 8 (so sánh công bằng).
 #   Quét mức chung: BO="p11gx2 p11gx4 p11gx8 p11gx16 p02ki2 p02ki4 p02ki8 p02ki16"
 #   P07 (khung hình học): BO="p07gx2 p07gx4 p07gx8 p07gx16" (quét), p07 (gamma_x 2). Bản Euler đúng bài: p07e, p07enf.
-ten_ctrl() { case "$1" in p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; *) echo "$1";; esac; }
+ten_ctrl() { case "$1" in p11B*) echo p11;; p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; *) echo "$1";; esac; }
 # P06/P11: chặn ‖θ̄_R‖ ≤ 0,3 N.m (chống windup, xem NHAT_KY 25/11)
 them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_theta_R:=0.3 -p c2:=1.96";;
   p11gx05) echo "-p B_theta_R:=0.3 -p gamma_x:=0.5";;  p11gx8) echo "-p B_theta_R:=0.3 -p gamma_x:=8.0";;
   p02ki8) echo "-p ki:=8.0";;
-  p11gR02) echo "-p B_theta_R:=0.3 -p gamma_R:=0.2";;  p11gR2) echo "-p B_theta_R:=0.3 -p gamma_R:=2.0";;
+  p11gR02) echo "-p B_theta_R:=0.3 -p gamma_R:=0.2";;
+  # Thí nghiệm phân biệt (05/12/2026):
+  #   p11B2: P11 nâng chặn B_theta_R lên 2,0 N.m (B2: tách "thua do chặn" với "thua do ước lượng gộp").
+  #   p11gx<N>W0: P11 γ_x = N, BỎ e_Ω trong luật θ̄_R (k_eW = 0) (C). p06gx<N>W0: như trên cho P06.
+  #   p11gx<N>r<M>: P11 γ_x = N, γ_R = M/100 (vd p11gx4r10 → γ_R 0,10) (C: quét γ_R).
+  p11B2) echo "-p B_theta_R:=2.0";;
+  p11gx[0-9]*W0) n=${1#p11gx}; echo "-p B_theta_R:=0.3 -p gamma_x:=${n%W0}.0 -p k_eW:=0.0";;
+  p06gx[0-9]*W0) n=${1#p06gx}; echo "-p B_theta_R:=0.3 -p gamma_x:=${n%W0}.0 -p k_eW:=0.0";;
+  p11gx[0-9]*r[0-9]*) n=${1#p11gx}; echo "-p B_theta_R:=0.3 -p gamma_x:=${n%%r*}.0 -p gamma_R:=$(LC_ALL=C awk "BEGIN{print ${n#*r}/100}")";;  p11gR2) echo "-p B_theta_R:=0.3 -p gamma_R:=2.0";;
   # p11gx<N>R0 (05/12/2026): P11 γ_x = N, TẮT thích nghi mômen (γ_R = 0) — kiểm θ̄_R có phải nguyên nhân lật ở tre25.
   p11gx[0-9]*R0) n=${1#p11gx}; echo "-p B_theta_R:=0.3 -p gamma_x:=${n%R0}.0 -p gamma_R:=0.0";;
   # Quét hệ số tích phân lực chung (01/12/2026): p11gx<N> → gamma_x = N, p02ki<N> → ki = N (N nguyên, vd p11gx16, p02ki2).
@@ -82,16 +106,16 @@ them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_t
   p06gx[0-9]*) echo "-p B_theta_R:=0.3 -p gamma_x:=${1#p06gx}.0";;
   p07enf) echo "-p p07_ff:=false";;  p07e) echo "";;
   # p07gR<N>: k_rC = N/1000 (vd p07gR86 → 0,086)
-  p07gR[0-9]*) echo "-p k_rC:=$(awk "BEGIN{print ${1#p07gR}/1000}")";;
+  p07gR[0-9]*) echo "-p k_rC:=$(LC_ALL=C awk "BEGIN{print ${1#p07gR}/1000}")";;
   *) echo "";; esac; }
 
 # Vật tải thật: chỉ các ca *_mang05*, *_tha05*.
 # KHÔNG xóa rồi tạo lại vật "tai": plugin DetachableJoint không gắn được vật mới cùng tên (thử 01/12/2026).
 # Cách làm: tạo vật MỘT LẦN mỗi phiên PX4; mỗi chuyến: tách → dời vật (đang nằm yên, có collision) xuống đất ngay dưới
 # bụng UAV → gắn lại. Sau chuyến: tách → dời ra bãi đỗ xa quỹ đạo.
-co_tai() { case "$1" in *_mang05*|*_tha05*|*_lech05*) return 0;; *) return 1;; esac; }
+co_tai() { case "$1" in *_mang05*|*_tha05*|*_lech05*|*_lech13*|*_lech26*|zsin_lech*) return 0;; *) return 1;; esac; }
 # Độ lệch vật theo trục x thân (m): chỉ ca *_lech05*.
-lech_tai() { case "$1" in *_lech05*) echo 0.04;; *) echo 0;; esac; }
+lech_tai() { case "$1" in *_lech05*) echo 0.04;; *_lech13*|zsin_lech13*) echo 0.13;; *_lech26*) echo 0.26;; *) echo 0;; esac; }
 SDF_TAI="${PX4_DIR:-$HOME/PX4-Autopilot}/Tools/simulation/gz/models/tai_05/model.sdf"
 BAI_DO_TAI="x: -10, y: -10, z: 0.03"     # bãi đỗ vật khi không dùng (khung ENU của Gazebo)
 gui_tai() { gz topic -t "/x650/tai/$1" -m gz.msgs.Empty -p ' ' > /dev/null 2>&1; }   # $1 = tach | gan
@@ -146,11 +170,13 @@ for lan in $(seq 1 "$SO_LAN"); do
       ma=$?
       if co_tai "$kb"; then cat_tai; fi
       # Kiểm tra chuyến bay an toàn: sai số vị trí < 0,5 m trong MỌI giai đoạn đã cất cánh (7, 3, 5, 4).
+      # NGUONG_AT (05/12/2026): đổi ngưỡng (m). Ca tải lệch lớn (lech13, lech26, zsin_lech13) trôi ~0,5 m lúc cất cánh vì
+      #   r̂_C / θ̄_R bắt đầu từ 0 → chạy với NGUONG_AT=1.0. UAV lật vẫn bị chặn ở lần arm sau (node kiểm R33).
       # (25/11/2026: PX4 từ chối arm nhưng node vẫn chạy hết và ghi CSV sai, UAV nằm dưới đất, ex = 2 m.)
       # (01/12/2026: P02 trễ τ = 0,05 s dao động 80 cm rồi rơi khi hạ (1,7 m) nhưng lọt ngưỡng cũ 1 m chỉ xét stage 3
       #  → chuyến sau cất cánh từ UAV đã lật. Ngưỡng an toàn này KHÁC ngưỡng đạt/không đạt của bộ thử.)
-      if ! python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); e=[float(x['position_error']) for x in r if float(x['stage']) in (7,3,5,4)]; sys.exit(0 if e and max(e)<0.5 else 1)" "$csv" 2>/dev/null; then
-        echo "DỪNG: $csv — UAV không cất cánh / mất bám (sai số > 0,5 m). Xem tab PX4; nếu UAV lật: khởi động lại Agent + PX4."
+      if ! python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); e=[float(x['position_error']) for x in r if float(x['stage']) in (7,3,5,4)]; sys.exit(0 if e and max(e)<float(sys.argv[2]) else 1)" "$csv" "${NGUONG_AT:-0.5}" 2>/dev/null; then
+        echo "DỪNG: $csv — UAV không cất cánh / mất bám (sai số > ${NGUONG_AT:-0.5} m). Xem tab PX4; nếu UAV lật: khởi động lại Agent + PX4."
         mv "$csv" "${csv%.csv}_LOI.csv"; mv "${csv%.csv}.log" "${csv%.csv}_LOI.log"
         exit 1
       fi

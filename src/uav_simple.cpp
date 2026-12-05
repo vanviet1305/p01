@@ -41,6 +41,7 @@
 #include "uav_research/chung/p01_return_reference.hpp"
 #include "uav_research/chung/p01_figure8_reference.hpp"
 #include "uav_research/chung/circle_yaw_reference.hpp"
+#include "uav_research/chung/z_sin_reference.hpp"
 #include "uav_research/chung/gz_ground_truth.hpp"
 #include "uav_research/chung/gz_wrench.hpp"
 #include "uav_research/chung/gz_tai.hpp"
@@ -81,7 +82,7 @@ public:
     UavSimple() : Node("uav_simple")
     {
         // Chỉ 2 tham số: chọn quỹ đạo và tên file CSV.
-        mode_ = declare_parameter<std::string>("reference_mode", "hover");   // hover | case1 | figure8 | circle_yaw
+        mode_ = declare_parameter<std::string>("reference_mode", "hover");   // hover | case1 | figure8 | circle_yaw | z_sin
         hover_time_ = declare_parameter<double>("hover_time_s", 20.0);       // hover giữ bao lâu
         // case1_speed: tốc độ pha Case I (0,25 = bản đã bay; 0,5; 1 = tốc độ bài báo).
         // Cùng một hình quỹ đạo, tốc độ gấp đôi thì thời gian bay giảm một nửa, gia tốc gấp 4.
@@ -119,6 +120,12 @@ public:
         yaw_offset_ = declare_parameter<double>("yaw_offset_deg", 179.4) * M_PI / 180.0;   // lệch yaw lúc bắt đầu
         yaw_period_ = declare_parameter<double>("yaw_period_s", 40.0);     // chu kỳ quay b1d; 0 = không quay
         circ_duration_ = circle_yaw_duration(circ_period_, circ_laps_, CASE1_RAMP);
+        // Treo, độ cao dao động hình sin (reference_mode:=z_sin, thí nghiệm B1 05/12/2026): lực đẩy biến thiên, vị trí
+        // ngang và hướng mũi cố định. Mặc định A 0,5 m, chu kỳ 2 s → gia tốc đỉnh ≈ 4,9 m/s², f ≈ m(9,81 ± 4,9).
+        zs_amp_ = declare_parameter<double>("z_sin_amp", 0.5);
+        zs_period_ = declare_parameter<double>("z_sin_period_s", 2.0);
+        zs_cycles_ = declare_parameter<int>("z_sin_cycles", 8);
+        zs_duration_ = z_sin_duration(zs_period_, zs_cycles_, CASE1_RAMP);
         if (mode_ == "figure8")
             RCLCPP_INFO(get_logger(), "Quỹ đạo số 8: a=%.2f m, b=%.2f m, chu kỳ %.1f s, %d vòng, bay %.1f s",
                 fig8_a_, fig8_b_, fig8_period_, fig8_laps_, fig8_duration_);
@@ -322,13 +329,22 @@ private:
 
         // 3. Gửi lệnh Offboard và arm, mỗi lệnh đúng một lần.
         if (now >= T_OFFBOARD && !sent_offboard_) { send_command(Command::VEHICLE_CMD_DO_SET_MODE, 1, 6); sent_offboard_ = true; }
+        // Kiểm trước khi arm (05/12/2026): UAV phải đứng thẳng trên đất. Sau chuyến hỏng UAV có thể nằm ngửa/nghiêng; cất cánh
+        // từ đó cho f = −mg, Ψ = 2 (chuyến 02/12) → dữ liệu vô nghĩa. Trục z thân so với trục z thế giới: R(2,2) = cos(nghiêng).
+        if (now >= T_ARM && !sent_arm_ && state_.R(2, 2) < 0.9)
+        {
+            RCLCPP_FATAL(get_logger(), "UAV không đứng thẳng trước khi arm (R33 = %.2f, nghiêng %.0f°) — khởi động lại PX4 + Agent", state_.R(2, 2),
+                         std::acos(std::clamp(state_.R(2, 2), -1.0, 1.0)) * 180.0 / M_PI);
+            rclcpp::shutdown();
+            return;
+        }
         if (now >= T_ARM && !sent_arm_) { send_command(Command::VEHICLE_CMD_COMPONENT_ARM_DISARM, 1, 0); sent_arm_ = true; }
 
         // 4. Tham chiếu theo thời gian. t = giây kể từ lúc bắt đầu cất cánh.
         const double t = std::max(0.0, now - T_CLIMB);
         const double t_active = CLIMB_TIME + HOLD_AFTER_CLIMB;   // 7 s
-        const bool is_traj = (mode_ == "case1" || mode_ == "figure8" || mode_ == "circle_yaw");   // có bay quỹ đạo
-        const double traj_duration = (mode_ == "figure8") ? fig8_duration_ : (mode_ == "circle_yaw" ? circ_duration_ : case1_duration_);
+        const bool is_traj = (mode_ == "case1" || mode_ == "figure8" || mode_ == "circle_yaw" || mode_ == "z_sin");   // có bay quỹ đạo
+        const double traj_duration = (mode_ == "figure8") ? fig8_duration_ : (mode_ == "circle_yaw" ? circ_duration_ : (mode_ == "z_sin" ? zs_duration_ : case1_duration_));
         const double case1_end = t_active + SETTLE + traj_duration;   // t lúc hết quỹ đạo (40 s ở Case I 0,25×)
         const double t_return = case1_end + HOLD_END;   // case1: bắt đầu bay về
         // figure8 kết thúc đúng tại tâm (ngay trên điểm cất cánh) nên không cần bay về.
@@ -361,6 +377,8 @@ private:
                 if (mode_ == "circle_yaw")
                     ref = reference_circle_yaw(t - t_active - SETTLE, top, heading_, circ_r_, circ_period_, circ_laps_, CASE1_RAMP,
                                                yaw_offset_, yaw_period_);
+                else if (mode_ == "z_sin")
+                    ref = reference_z_sin(t - t_active - SETTLE, top, heading_, zs_amp_, zs_period_, zs_cycles_, CASE1_RAMP);
                 else if (mode_ == "figure8")
                     ref = reference_figure8(t - t_active - SETTLE, top, heading_, fig8_a_, fig8_b_, fig8_period_, fig8_laps_, CASE1_RAMP);
                 else
@@ -572,6 +590,8 @@ private:
     Vector3 origin_ = Vector3::Zero(), heading_ = Vector3::UnitX();
     Vector3 land_heading_ = Vector3::UnitX(), last_ref_b1_ = Vector3::UnitX();
     double circ_r_ = 1.0, circ_period_ = 10.0, circ_duration_ = 24.0, yaw_offset_ = 0.0, yaw_period_ = 40.0;
+    double zs_amp_ = 0.5, zs_period_ = 2.0, zs_duration_ = 20.0;
+    int zs_cycles_ = 8;
     int circ_laps_ = 2;
     uint64_t sample_ = 0;
     bool have_odom_ = false, sent_offboard_ = false, sent_arm_ = false;

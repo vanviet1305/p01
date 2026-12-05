@@ -54,8 +54,8 @@ protected:
                       -kR.z() * o.ey - kW.z() * o.ewy - th_R.z() + J3 * W3_dot);
         // e_Omega để ghi log và so sánh: dùng dạng như P06
         o.eOmega = W - R.transpose() * Rc * Wc;
-        const Vector3 ew_c2eb = ew + g.c2 * o.eb;
-        o.theta_R_dot = in.adapting ? Vector3(g.gamma_R * Vector3(ew_c2eb.dot(b1), ew_c2eb.dot(b2), o.ewy + g.c3 * o.ey))
+        const Vector3 ew_c2eb = g.k_eW * ew + g.c2 * o.eb;   // k_eW: xem AdaptiveGains (1 = đúng bài)
+        o.theta_R_dot = in.adapting ? Vector3(g.gamma_R * Vector3(ew_c2eb.dot(b1), ew_c2eb.dot(b2), g.k_eW * o.ewy + g.c3 * o.ey))
                                     : Vector3::Zero();
     }
 };
