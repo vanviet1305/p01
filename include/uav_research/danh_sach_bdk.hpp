@@ -2,7 +2,7 @@
 // DANH SÁCH BỘ ĐIỀU KHIỂN: giao diện chung + bộ bọc (adapter) từng bài + hàm tạo theo tên (tao_bo_dieu_khien).
 // THÊM MỘT BÀI MỚI: (1) viết lõi trong thich_nghi/<bài>/; (2) thêm include + một nhánh trong tao_bo_dieu_khien
 // (và bộ bọc nếu cần). Không sửa node uav_simple, không sửa script.
-// Các bài hiện có: nen_tang/ P01, P02, P06; thich_nghi/ P07, P11.
+// Các bài hiện có: nen_tang/ P01, P02, P06; thich_nghi/ P07, P11, D01.
 // Mọi bộ nhận CÙNG trạng thái (P01State), CÙNG tham chiếu (P01Reference), CÙNG tham số UAV (P01Parameters)
 // và trả về lực f + mômen M (P01Control). Node uav_simple chỉ gọi qua giao diện này,
 // nên phân bổ rotor, quỹ đạo, ghi CSV là chung → so sánh công bằng giữa các bài.
@@ -14,6 +14,7 @@
 #include "uav_research/nen_tang/p06_controller.hpp"
 #include "uav_research/thich_nghi/p11/p11_controller.hpp"
 #include "uav_research/thich_nghi/p07/p07_controller.hpp"
+#include "uav_research/thich_nghi/d01/d01_observer.hpp"
 #include <functional>
 #include <cmath>
 #include <cstdio>
@@ -213,6 +214,73 @@ private:
     P07Controller ctrl_;
     P07Control last_;
 };
+// ===== D01 (thich_nghi/d01/d01_observer.hpp): bộ quan sát nhiễu NDO (4) = ESO rút gọn (23), kênh lực =====
+// Vòng vị trí và tư thế dùng lại P11 (tư thế tách yaw) với γ_x = 0: θ̄_x không tự cập nhật mà được GÁN = Δ̂_x
+// của bộ quan sát mỗi bước (θ̄̇_x = 0 trong A_dot, A_ddot: coi Δ̂_x như hằng khi tính Ω_c). Kênh mômen: θ̄_R của P11,
+// mặc định TẮT (gamma_R = 0) để thí nghiệm D chỉ so cơ chế lực. Không sửa P06/P11/P07.
+// Cột CSV giống AdaptiveCtrl (thx_* = Δ̂_x, N) + dob_on (đã qua cổng cất cánh).
+class D01Ctrl : public Controller
+{
+public:
+    // ap = false: chế độ CHẨN ĐOÁN — bộ quan sát vẫn chạy và ghi CSV nhưng KHÔNG trừ Δ̂ khỏi lực (θ̄_x = 0),
+    // tức bay như P11 không thích nghi lực; dùng để xem phần dư khi vòng kín không chịu ảnh hưởng của Δ̂.
+    D01Ctrl(const D01Gains &k, const AdaptiveGains &g, bool ap) : k_(k), g_(g), ap_(ap) {}
+
+    std::string name() const override { return "d01"; }
+    void reset() override { obs_.reset(); lo_.reset(); }
+
+    P01Control compute(const P01State &state, const P01Parameters &p,
+                       const P01Reference &r, double dt, bool integrate) override
+    {
+        const double h = std::min(dt, 0.05);   // cùng giới hạn bước như P06 khi vòng lặp chạy trễ
+        const Vector3 D = obs_.update(state.x, state.v, p.m, p.g, h, integrate, k_);
+        dhat_ = D;
+        lo_.set_theta(ap_ ? D : Vector3::Zero(), lo_.theta_R());
+        last_ = lo_.compute(state, p, g_, r, dt, integrate);
+        obs_.ghi_luc(last_.f, state.R * Vector3::UnitZ());   // lực vừa phát → dùng ở bước sau
+        return last_;
+    }
+
+    std::string csv_header() const override
+    {
+        return ",thx_x,thx_y,thx_z,thR_x,thR_y,thR_z,eR_x,eR_y,eR_z,eb_x,eb_y,eb_z,ey,ewy,dob_on,"
+               "dhat_x,dhat_y,dhat_z,ado_x,ado_y,ado_z,amh_x,amh_y,amh_z";
+    }
+    void csv_row(std::ostream &o) const override
+    {
+        for (int i = 0; i < 3; ++i) o << ',' << last_.theta_x[i];
+        for (int i = 0; i < 3; ++i) o << ',' << last_.theta_R[i];
+        for (int i = 0; i < 3; ++i) o << ',' << last_.eR[i];
+        for (int i = 0; i < 3; ++i) o << ',' << last_.eb[i];
+        o << ',' << last_.ey << ',' << last_.ewy << ',' << (obs_.bat() ? 1 : 0);
+        for (int i = 0; i < 3; ++i) o << ',' << dhat_[i];
+        for (int i = 0; i < 3; ++i) o << ',' << obs_.a_do()[i];
+        for (int i = 0; i < 3; ++i) o << ',' << obs_.a_mh()[i];
+    }
+    std::string status() const override
+    {
+        char b[112];
+        std::snprintf(b, sizeof b, " Dhat=(%.2f,%.2f,%.2f) on=%d ap=%d", dhat_.x(), dhat_.y(), dhat_.z(),
+                      (int)obs_.bat(), (int)ap_);
+        return b;
+    }
+    std::string describe() const override
+    {
+        char b[220];
+        std::snprintf(b, sizeof b, "l_xy=%.3f l_z=%.3f B_d=%.1f h_on=%.3f gamma_R=%.3f k_eW=%.2f B_theta_R=%.3g c2=%.3f c3=%.3f",
+                      k_.l_xy, k_.l_z, k_.B_d, k_.h_on, g_.gamma_R, g_.k_eW, g_.B_theta_R, g_.c2, g_.c3);
+        return b;
+    }
+
+private:
+    D01Gains k_;
+    AdaptiveGains g_;
+    bool ap_ = true;
+    Vector3 dhat_ = Vector3::Zero();
+    D01Observer obs_;
+    P11Controller lo_;
+    AdaptiveControl last_;
+};
 // ===== Hàm tạo bộ điều khiển theo tên =====
 // Đọc tham số riêng của bộ đã chọn qua hai hàm của node (khai báo tham số ROS khi gọi):
 // so(tên, mặc định) cho số thực, dung(tên, mặc định) cho đúng/sai.
@@ -292,6 +360,27 @@ inline std::unique_ptr<Controller> tao_bo_dieu_khien(const std::string &ten, con
         g.B_theta_R = doc.so("B_rC", 0.10);
         return std::make_unique<AdaptiveCtrl>(std::make_unique<P07GeoController>(), g);
     }
-    throw std::invalid_argument("controller phải là p01, p02, p06, p07, p07e hoặc p11");
+    if (ten == "d01")
+    {
+        // D01: NDO (4) độ lợi hằng. l_dob (rad/s) = băng thông bộ quan sát; l_dob_z mặc định = l_dob.
+        // Tư thế P11; gamma_R mặc định 0 (tắt θ̄_R). γ_x = 0: θ̄_x do bộ quan sát gán, phép chiếu B_theta_x tắt
+        // (chặn ‖Δ̂‖ bằng B_dob trong bộ quan sát).
+        D01Gains k;
+        k.l_xy = doc.so("l_dob", k.l_xy);
+        k.l_z = doc.so("l_dob_z", k.l_xy);
+        k.B_d = doc.so("B_dob", k.B_d);
+        k.h_on = doc.so("dob_h_on", k.h_on);
+        AdaptiveGains g = AdaptiveCtrl::default_gains(p);
+        g.gamma_x = 0.0;
+        g.B_theta_x = 1e9;
+        g.gamma_R = doc.so("gamma_R", 0.0);
+        g.B_theta_R = doc.so("B_theta_R", g.B_theta_R);
+        g.c2 = doc.so("c2", g.c2);
+        g.c3 = doc.so("c3", g.c3);
+        g.k_eW = doc.so("k_eW", g.k_eW);
+        // dob_ap:=false → chế độ chẩn đoán: chạy bộ quan sát, KHÔNG bù (xem D01Ctrl).
+        return std::make_unique<D01Ctrl>(k, g, doc.dung("dob_ap", true));
+    }
+    throw std::invalid_argument("controller phải là p01, p02, p06, p07, p07e, p11 hoặc d01");
 }
 } // namespace uav_research

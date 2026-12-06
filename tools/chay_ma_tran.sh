@@ -81,7 +81,8 @@ THU_TU_BDK=${BO:-"p01 p02 p06 p11"}
 #   p02ki8: P02 với ki = 8 (mặc định 1·m = 3), cùng hệ số tích phân lực với P11 gamma_x = 8 (so sánh công bằng).
 #   Quét mức chung: BO="p11gx2 p11gx4 p11gx8 p11gx16 p02ki2 p02ki4 p02ki8 p02ki16"
 #   P07 (khung hình học): BO="p07gx2 p07gx4 p07gx8 p07gx16" (quét), p07 (gamma_x 2). Bản Euler đúng bài: p07e, p07enf.
-ten_ctrl() { case "$1" in p11B*) echo p11;; p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; *) echo "$1";; esac; }
+#   D01 (bộ quan sát nhiễu): BO="d01l4 d01l8 d01l16 d01l32" (quét l_dob, rad/s).
+ten_ctrl() { case "$1" in p11B*) echo p11;; p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; d01*) echo d01;; *) echo "$1";; esac; }
 # P06/P11: chặn ‖θ̄_R‖ ≤ 0,3 N.m (chống windup, xem NHAT_KY 25/11)
 them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_theta_R:=0.3 -p c2:=1.96";;
   p11gx05) echo "-p B_theta_R:=0.3 -p gamma_x:=0.5";;  p11gx8) echo "-p B_theta_R:=0.3 -p gamma_x:=8.0";;
@@ -107,6 +108,11 @@ them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_t
   p07enf) echo "-p p07_ff:=false";;  p07e) echo "";;
   # p07gR<N>: k_rC = N/1000 (vd p07gR86 → 0,086)
   p07gR[0-9]*) echo "-p k_rC:=$(LC_ALL=C awk "BEGIN{print ${1#p07gR}/1000}")";;
+  # D01 (06/12/2026): bộ quan sát nhiễu NDO (4). d01l<N> → l_dob = N rad/s (cả xy và z); d01 = mặc định l 4.
+  #   Tư thế P11, γ_R = 0 (mặc định của nhánh d01). Quét: BO="d01l4 d01l8 d01l16 d01l32".
+  #   d01l<N>xem: CHẨN ĐOÁN — bộ quan sát chạy và ghi CSV nhưng không bù (dob_ap false) → bay như P11 không thích nghi lực.
+  d01l[0-9]*xem) n=${1#d01l}; echo "-p l_dob:=${n%xem}.0 -p dob_ap:=false";;
+  d01l[0-9]*) echo "-p l_dob:=${1#d01l}.0";;
   *) echo "";; esac; }
 
 # Vật tải thật: chỉ các ca *_mang05*, *_tha05*.

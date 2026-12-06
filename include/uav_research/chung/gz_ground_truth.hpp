@@ -11,6 +11,12 @@
 // Vận tốc = vi phân vị trí theo thời gian mô phỏng trong header (vị trí thật không nhiễu nên vi phân sạch).
 // Không dùng twist của bản tin vì chưa xác nhận được nó biểu diễn trong hệ thân hay hệ thế giới.
 // Vận tốc góc KHÔNG lấy ở đây: node giữ vận tốc góc từ con quay của PX4 (không bị lỗi EKF2).
+// SỬA 06/12/2026 (phát hiện khi cài D01): OdometryPublisher phát pose của KHUNG MODEL. Mô hình x500_base/x650_base
+//  có <pose>0 0 .24</pose> nên khung model nằm 0,24 m DƯỚI base_link (≈ khối tâm). Vị trí/vận tốc cũ là của điểm đó:
+//  gia tốc đo lẫn số hạng 0,24·Ω̇ (kiểm: phần dư D01 = 0,246 m × Ω̇, giải thích 99,6 % phương sai). Luật tích phân /
+//  thích nghi chậm gần như không thấy, nhưng bộ quan sát nhiễu D01 thì mất ổn định 1,5 Hz.
+//  Nay dời về khối tâm: p_tâm = p_model + R·(0, 0, lech_tam) (FLU, lên trên), rồi mới vi phân lấy vận tốc.
+//  lech_tam = 0 → như cũ (dữ liệu trước 06/12/2026).
 #include <Eigen/Dense>
 #include <chrono>
 #include <mutex>
@@ -25,8 +31,10 @@ class GzGroundTruth
 {
 public:
     // Đăng ký topic. Trả về false nếu gz-transport không đăng ký được.
-    bool start(const std::string &topic)
+    // lech_tam (m): khoảng cách từ gốc khung model lên khối tâm theo trục z thân (FLU). Xem ghi chú SỬA 06/12/2026.
+    bool start(const std::string &topic, double lech_tam = 0.0)
     {
+        lech_tam_ = lech_tam;
         return node_.Subscribe(topic, &GzGroundTruth::on_odom, this);
     }
 
@@ -54,9 +62,11 @@ private:
     void on_odom(const gz::msgs::Odometry &m)
     {
         const double t = m.header().stamp().sec() + 1e-9 * m.header().stamp().nsec();
-        const Eigen::Vector3d p(m.pose().position().x(), m.pose().position().y(), m.pose().position().z());
         const Eigen::Quaterniond q(m.pose().orientation().w(), m.pose().orientation().x(),
                                    m.pose().orientation().y(), m.pose().orientation().z());
+        // vị trí khối tâm (ENU) = gốc khung model + R_enu_flu · (0, 0, lech_tam)
+        const Eigen::Vector3d p = Eigen::Vector3d(m.pose().position().x(), m.pose().position().y(), m.pose().position().z()) +
+                                  q.normalized() * Eigen::Vector3d(0.0, 0.0, lech_tam_);
         std::lock_guard<std::mutex> lock(mutex_);
         // gz-transport đôi khi dồn vài bản tin liền nhau; bỏ bản tin trùng hoặc lùi thời gian.
         if (have_pose_ && t <= t_)
@@ -77,7 +87,7 @@ private:
     mutable std::mutex mutex_;
     Eigen::Vector3d p_enu_ = Eigen::Vector3d::Zero(), v_enu_ = Eigen::Vector3d::Zero();
     Eigen::Quaterniond q_enu_flu_ = Eigen::Quaterniond::Identity();
-    double t_ = 0.0;
+    double t_ = 0.0, lech_tam_ = 0.0;
     bool have_pose_ = false, have_vel_ = false;
     std::chrono::steady_clock::time_point last_rx_{};
 };

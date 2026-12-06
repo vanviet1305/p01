@@ -102,7 +102,11 @@ public:
         // Luôn đăng ký topic Gazebo. state_source:=gazebo → dùng cho điều khiển.
         // state_source:=px4 → CHỈ ghi CSV (cột gt_*) để đo sai số THẬT khi bộ điều khiển chạy bằng EKF2;
         // không đưa vào bộ điều khiển. Chưa gắn odometry Gazebo thì các cột gt_* là nan.
-        const bool gt_ok = gt_.start(gt_topic);
+        // gt_lech_tam (06/12/2026): dời vị trí Gazebo từ gốc khung model lên khối tâm (0,24 m với x500/x650, xem
+        // gz_ground_truth.hpp). 0 = như dữ liệu trước 06/12/2026 (điểm thấp hơn khối tâm 0,24 m).
+        const double gt_lech_tam = declare_parameter<double>("gt_lech_tam", 0.24);
+        RCLCPP_INFO(get_logger(), "gt_lech_tam=%.3f m", gt_lech_tam);
+        const bool gt_ok = gt_.start(gt_topic, gt_lech_tam);
         if (use_gt_ && !gt_ok)
             RCLCPP_ERROR(get_logger(), "Không đăng ký được topic Gazebo %s", gt_topic.c_str());
         case1_duration_ = CASE1_RAMP + CASE1_PHASE / case1_speed_;   // 30 s ở 0,25×; 17 s ở 0,5×; 10,5 s ở 1×
