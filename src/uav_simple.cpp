@@ -181,12 +181,17 @@ public:
                               declare_parameter<double>("dist_tz", 0.0));
             dist_on_ = declare_parameter<double>("dist_t_on", -1.0);
             dist_off_ = declare_parameter<double>("dist_t_off", -1.0);
-            use_dist_ = dist_on_ >= 0.0 && (dist_f_.norm() > 0.0 || dist_t_.norm() > 0.0);
+            // Lực hình sin theo x NED (06/12/2026, thí nghiệm D): F_x(t) = dist_fx + dist_sin_amp·sin(2π·dist_sin_hz·(t − t_on)).
+            // Persistent wrench CỘNG DỒN → mỗi bước chỉ gửi PHẦN THAY ĐỔI so với tổng đã gửi (dist_gui_). Cột CSV dist_fx_lenh.
+            dist_sin_amp_ = declare_parameter<double>("dist_sin_amp", 0.0);
+            dist_sin_hz_ = declare_parameter<double>("dist_sin_hz", 0.0);
+            use_dist_ = dist_on_ >= 0.0 && (dist_f_.norm() > 0.0 || dist_t_.norm() > 0.0 || dist_sin_amp_ != 0.0);
             if (use_dist_)
             {
                 wrench_.start("default", vehicle_ + "_0");
-                RCLCPP_INFO(get_logger(), "Nhiễu ngoài: F_NED=(%.2f,%.2f,%.2f) N, T=(%.3f,%.3f,%.3f) N.m, bật t=%.1f s, tắt t=%.1f s",
-                    dist_f_.x(), dist_f_.y(), dist_f_.z(), dist_t_.x(), dist_t_.y(), dist_t_.z(), dist_on_, dist_off_);
+                RCLCPP_INFO(get_logger(), "Nhiễu ngoài: F_NED=(%.2f,%.2f,%.2f) N, T=(%.3f,%.3f,%.3f) N.m, bật t=%.1f s, tắt t=%.1f s, sin x %.2f N %.3f Hz",
+                    dist_f_.x(), dist_f_.y(), dist_f_.z(), dist_t_.x(), dist_t_.y(), dist_t_.z(), dist_on_, dist_off_,
+                    dist_sin_amp_, dist_sin_hz_);
             }
         }
         // TẢI THẬT (DetachableJoint, xem gz_tai.hpp): tách vật "tai" tại t = tai_tach_t (t như CSV). < 0 = không tách.
@@ -246,7 +251,7 @@ public:
             log_ << "t,x,y,z,xd,yd,zd,position_error,Psi,f_requested,f_achieved,"
                     "Mx,My,Mz,Mx_achieved,My_achieved,Mz_achieved,u0,u1,u2,u3,saturated,stage,control_blend"
                  << ctrl_->csv_header() << ",state_source_gazebo,ekf_x,ekf_y,ekf_z,ekf_tilt_err_deg,dist_active"
-                 << ",gt_x,gt_y,gt_z,gt_pos_err,gt_tilt_err_deg,tai_tach,loe_active\n";
+                 << ",gt_x,gt_y,gt_z,gt_pos_err,gt_tilt_err_deg,tai_tach,loe_active,dist_fx_lenh\n";
         }
 
         // 1 timer 100 Hz: TOÀN BỘ việc điều khiển nằm trong loop().
@@ -420,7 +425,7 @@ private:
                 RCLCPP_INFO(get_logger(), "Chạm đất: xóa trạng thái bên trong bộ điều khiển trước khi disarm");
                 // Xóa nhiễu ngoài khi đã chạm đất: không còn thử bộ điều khiển; lực ngang để lại sẽ đẩy UAV trượt trên mặt đất
                 // (đo 25/11: gió 2 N làm UAV trượt ~50 cm sau khi chạm đất).
-                if (dist_active_) { wrench_.clear(); dist_active_ = false; dist_done_ = true; RCLCPP_INFO(get_logger(), "Tắt nhiễu ngoài (đã chạm đất)"); }
+                if (dist_active_) { wrench_.clear(); dist_gui_.setZero(); dist_active_ = false; dist_done_ = true; RCLCPP_INFO(get_logger(), "Tắt nhiễu ngoài (đã chạm đất)"); }
             }
 
             // Chạm đất xong 2 s thì disarm, thêm 1 s thì tắt node.
@@ -443,12 +448,19 @@ private:
         // Nhiễu ngoài: bật đúng một lần (persistent cộng dồn), tắt đúng một lần.
         if (use_dist_ && !dist_active_ && !dist_done_ && !landing_ && t >= dist_on_)
         {
-            if (wrench_.apply(dist_f_, dist_t_)) { dist_active_ = true; RCLCPP_INFO(get_logger(), "Bật nhiễu ngoài tại t=%.2f s", t); }
+            if (wrench_.apply(dist_f_, dist_t_)) { dist_active_ = true; dist_gui_ = dist_f_; RCLCPP_INFO(get_logger(), "Bật nhiễu ngoài tại t=%.2f s", t); }
             else RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "Chưa gửi được nhiễu ngoài (chưa có bên nhận wrench)");
+        }
+        // Phần hình sin: gửi phần thay đổi (bỏ qua khi < 1 mN để không gửi thừa).
+        if (dist_active_ && dist_sin_amp_ != 0.0)
+        {
+            const Vector3 F = dist_f_ + Vector3::UnitX() * dist_sin_amp_ * std::sin(2.0 * M_PI * dist_sin_hz_ * (t - dist_on_));
+            const Vector3 dF = F - dist_gui_;
+            if (dF.norm() > 1e-3 && wrench_.apply(dF, Vector3::Zero())) dist_gui_ = F;
         }
         if (dist_active_ && dist_off_ >= 0.0 && t >= dist_off_)
         {
-            wrench_.clear(); dist_active_ = false; dist_done_ = true;
+            wrench_.clear(); dist_gui_.setZero(); dist_active_ = false; dist_done_ = true;
             RCLCPP_INFO(get_logger(), "Tắt nhiễu ngoài tại t=%.2f s", t);
         }
         // Tải thật: tách đúng một lần, không tách khi đang hạ cánh.
@@ -533,7 +545,7 @@ private:
             }
             else
                 log_ << ",nan,nan,nan,nan,nan";
-            log_ << ',' << tai_da_tach_ << ',' << loe_active_ << '\n';
+            log_ << ',' << tai_da_tach_ << ',' << loe_active_ << ',' << (dist_active_ ? dist_gui_.x() : 0.0) << '\n';
         }
     }
 
@@ -565,7 +577,8 @@ private:
     GzGroundTruth gt_;
     GzWrench wrench_;
     Vector3 dist_f_ = Vector3::Zero(), dist_t_ = Vector3::Zero();
-    double dist_on_ = -1.0, dist_off_ = -1.0;
+    double dist_on_ = -1.0, dist_off_ = -1.0, dist_sin_amp_ = 0.0, dist_sin_hz_ = 0.0;
+    Vector3 dist_gui_ = Vector3::Zero();   // tổng lực nhiễu đã gửi (persistent cộng dồn), NED
     bool use_dist_ = false, dist_active_ = false, dist_done_ = false;
     GzTai tai_;
     double tai_tach_t_ = -1.0;

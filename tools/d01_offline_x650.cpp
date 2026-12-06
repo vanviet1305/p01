@@ -9,6 +9,10 @@
 // Chạy:  /tmp/d01x qs <l> <buoc|sin<f>>
 //        /tmp/d01x <p11|p07|d01> <he_so> [tre_them_s] [nhieu] [A_N] [sn]
 //        he_so = gamma_x (p11, p07) hoặc l_dob (d01); p11 ở đây tắt θ̄_R (gamma_R 0) giống d01 → chỉ so kênh lực.
+//        Thêm (06/12): /tmp/d01x <bo> <he_so> <tre> <nhieu> <A> <sn> <odom> <RTF> <lech>
+//          odom = 1: vị trí lấy mẫu 250 Hz, v = sai phân vị trí (như gz_ground_truth); RTF: hệ số thời gian thực Gazebo;
+//          lech (m): điểm đo thấp hơn khối tâm (0,24 = lỗi đo trước 06/12 → D01 l 4 mất ổn định, tái hiện Gazebo).
+//          Biến môi trường TREO=1: treo tại chỗ, nhiễu bật t = 10 s (ca treo_* của thí nghiệm D).
 #include "uav_research/danh_sach_bdk.hpp"
 #include "uav_research/nen_tang/x500_control.hpp"
 #include <cstdio>
@@ -19,10 +23,11 @@
 using namespace uav_research;
 
 // Lực nhiễu (N, hệ quán tính NED) theo kiểu: "none", "buoc", "sin<f>", "sinb<f>".
+static double T_ON = 15.0;
 static Vector3 luc_nhieu(const std::string &kieu, double A, double t)
 {
-    if (t < 15.0 || kieu == "none") return Vector3::Zero();
-    const double s = t - 15.0;
+    if (t < T_ON || kieu == "none") return Vector3::Zero();
+    const double s = t - T_ON;
     if (kieu == "buoc") return Vector3(A, 0, 0);
     if (kieu.rfind("sinb", 0) == 0) return Vector3(A * std::sin(2 * M_PI * std::atof(kieu.c_str() + 4) * s) + 0.5 * A, 0, 0);
     if (kieu.rfind("sin", 0) == 0) return Vector3(A * std::sin(2 * M_PI * std::atof(kieu.c_str() + 3) * s), 0, 0);
@@ -83,6 +88,9 @@ int main(int argc, char **argv)
     const std::string kieu = argc > 4 ? argv[4] : "buoc";
     const double A = argc > 5 ? std::atof(argv[5]) : 2.0;
     const double sn = argc > 6 ? std::atof(argv[6]) : 0.0;   // nhiễu đo: σ vận tốc (m/s); σ ω = sn/2 (rad/s)
+    const double lech = argc > 9 ? std::atof(argv[9]) : 0.0;
+    const bool treo = std::getenv("TREO") != nullptr; if (treo) T_ON = 10.0;
+    const bool che_do_odom = argc > 7 && std::atoi(argv[7]) == 1;
     std::mt19937 rng(1); std::normal_distribution<double> N01(0, 1);
     P01Parameters p = x650_parameters();
     p.attitude_scale *= 0.49; p.rate_scale *= 0.7;   // att_bw_scale 0,7 như node
@@ -94,7 +102,8 @@ int main(int argc, char **argv)
                       return d; },
                   [&](const std::string &, bool d) { return d; }};
     std::unique_ptr<Controller> c = tao_bo_dieu_khien(bo, p, p.m, doc);
-    const double dt = 0.0005, Tc = 0.01, T_end = 45.0;
+    const double RTF = argc > 8 ? std::atof(argv[8]) : 1.0;
+    const double dt = 0.0005, Tc = 0.01 * RTF, T_end = 45.0;
     const Vector3 x0(0, 0, -2);
     Vector3 x = x0, v = Vector3::Zero(), w = Vector3::Zero();
     Matrix3 R = Eigen::AngleAxisd(M_PI / 2, Vector3::UnitZ()).toRotationMatrix();
@@ -107,24 +116,29 @@ int main(int argc, char **argv)
     const double tau = 0.035 + tau_them, tre_thuan = 0.013, tre_do = 0.005;
     for (double t = 0; t < T_end; t += dt)
     {
+        static double t_od = 0; static Vector3 x_od_cu = x, v_od = Vector3::Zero(); static P01State s_od;
+        if (che_do_odom) {
+          if (t >= t_od) { const Vector3 xm = x + R * Vector3(0, 0, lech); t_od += 0.004; v_od = (xm - x_od_cu) / 0.004; x_od_cu = xm; s_od.x = xm; s_od.v = v_od; s_od.R = R; }
+          s_od.omega = w; do_tre.push_back(s_od);
+        } else {
         P01State s; s.x = x; s.v = v + sn * Vector3(N01(rng), N01(rng), N01(rng)); s.R = R;
         s.omega = w + 0.5 * sn * Vector3(N01(rng), N01(rng), N01(rng));
-        do_tre.push_back(s);
+        do_tre.push_back(s); }
         while (do_tre.size() > (size_t)(tre_do / dt) + 1) do_tre.pop_front();
         if (t >= next_c)
         {
             next_c += Tc;
-            const double tt = std::max(0.0, t - 5.0);
-            P01Reference r = reference_case1(0.5 * tt);
+            const double tt = std::max(0.0, t / RTF - 5.0);
+            P01Reference r = reference_case1(treo ? 0.0 : 0.5 * tt);
             const Vector3 o0 = reference_case1(0).x;
             r.x = x0 + (r.x - o0); r.v *= 0.5; r.a *= 0.25; r.j *= 0.125; r.snap *= 0.0625;
-            if (t < 5.0) { r.v.setZero(); r.a.setZero(); r.j.setZero(); r.snap.setZero(); }
+            if (t < 5.0 || treo) { r.v.setZero(); r.a.setZero(); r.j.setZero(); r.snap.setZero(); }
             r.b1 = Vector3::UnitY(); r.b1_dot.setZero(); r.b1_ddot.setZero();
-            P01Control o = c->compute(do_tre.front(), p, r, Tc, true);
+            P01Control o = c->compute(do_tre.front(), p, r, Tc / RTF, true);
             hang.push_back({t + tre_thuan, Eigen::Vector4d(o.f, o.M.x(), o.M.y(), o.M.z())});
             const double e = (do_tre.front().x - r.x).norm();
             if (t > 6.0) { rms += e * e; ++n; emax = std::max(emax, e); }
-            if (t > 15.0) { rms2 += e * e; ++n2; emax2 = std::max(emax2, e); }
+            if (t > T_ON) { rms2 += e * e; ++n2; emax2 = std::max(emax2, e); }
             if (t > 6.0) Mhf += (o.M - Mtruoc).squaredNorm();
             Mtruoc = o.M;
             if (!std::isfinite(e) || e > 5.0)

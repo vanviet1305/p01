@@ -68,6 +68,21 @@ KB[zsin_dung]="-p reference_mode:=z_sin"
 KB[zsin_lech13]="-p reference_mode:=z_sin"
 # C — trễ lớn hơn: τ = 0,04 s.
 KB[${TEN_C1}_tre40]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.04"
+# D (06/12/2026) — nhiễu lực biến thiên theo thời gian, TREO 2 m (tách khỏi sai số do quỹ đạo): lực theo x NED bật t = 10 s,
+#   giữ tới khi chạm đất; treo 40 s. treo_buoc: bậc 2 N; treo_sin<f>: 2 N·sin(2π f t), f = 0,1 / 0,5 / 1 Hz.
+#   treo_sin1_tre25: như treo_sin1 + trễ motor 25 ms (quét độ lợi). Lực đã gửi ghi ở cột dist_fx_lenh.
+#   Tắt nhiễu t = 40 s (06/12, sau chuyến p11gx2R0_treo_sin01): nếu giữ tới chạm đất, lúc hạ cánh θ̄/Δ̂ đứng yên mà lực
+#   sin vẫn đổi → trôi > 0,5 m, script báo DỪNG dù đoạn treo hợp lệ. Cửa sổ chấm điểm: t 10–40 s.
+TREO_D="-p reference_mode:=hover -p hover_time_s:=40.0 -p dist_t_on:=10.0 -p dist_t_off:=40.0"
+KB[treo_buoc]="$TREO_D -p dist_fx:=2.0"
+KB[treo_sin01]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.1"
+KB[treo_sin05]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.5"
+KB[treo_sin1]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=1.0"
+KB[treo_sin1_tre25]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=1.0 -p motor_lag_tau:=0.025"
+#   06/12 23:10: offline + Gazebo cho thấy luật thích nghi có ĐỈNH khuếch đại nhiễu ở 0,2–0,3 Hz, 1 Hz không phân biệt
+#   → thêm 0,3 Hz (đỉnh) và quét độ lợi dưới trễ ở 0,3 Hz thay cho 1 Hz.
+KB[treo_sin03]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.3"
+KB[treo_sin03_tre25]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.3 -p motor_lag_tau:=0.025"
 # Ca *_ekf: giống ca gốc nhưng bộ điều khiển dùng EKF2 (state_source:=px4); sai số thật ghi ở cột gt_pos_err.
 for k in "${!KB[@]}"; do KB[${k}_ekf]="${KB[$k]}"; done
 nguon() { case "$1" in *_ekf) echo px4;; *) echo gazebo;; esac; }
