@@ -68,6 +68,21 @@ KB[zsin_dung]="-p reference_mode:=z_sin"
 KB[zsin_lech13]="-p reference_mode:=z_sin"
 # C — trễ lớn hơn: τ = 0,04 s.
 KB[${TEN_C1}_tre40]="-p reference_mode:=case1 -p case1_speed:=$TOC_DO -p motor_lag_tau:=0.04"
+# D (06/12/2026) — nhiễu lực biến thiên theo thời gian, TREO 2 m (tách khỏi sai số do quỹ đạo): lực theo x NED bật t = 10 s,
+#   giữ tới khi chạm đất; treo 40 s. treo_buoc: bậc 2 N; treo_sin<f>: 2 N·sin(2π f t), f = 0,1 / 0,5 / 1 Hz.
+#   treo_sin1_tre25: như treo_sin1 + trễ motor 25 ms (quét độ lợi). Lực đã gửi ghi ở cột dist_fx_lenh.
+#   Tắt nhiễu t = 40 s (06/12, sau chuyến p11gx2R0_treo_sin01): nếu giữ tới chạm đất, lúc hạ cánh θ̄/Δ̂ đứng yên mà lực
+#   sin vẫn đổi → trôi > 0,5 m, script báo DỪNG dù đoạn treo hợp lệ. Cửa sổ chấm điểm: t 10–40 s.
+TREO_D="-p reference_mode:=hover -p hover_time_s:=40.0 -p dist_t_on:=10.0 -p dist_t_off:=40.0"
+KB[treo_buoc]="$TREO_D -p dist_fx:=2.0"
+KB[treo_sin01]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.1"
+KB[treo_sin05]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.5"
+KB[treo_sin1]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=1.0"
+KB[treo_sin1_tre25]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=1.0 -p motor_lag_tau:=0.025"
+#   06/12 23:10: offline + Gazebo cho thấy luật thích nghi có ĐỈNH khuếch đại nhiễu ở 0,2–0,3 Hz, 1 Hz không phân biệt
+#   → thêm 0,3 Hz (đỉnh) và quét độ lợi dưới trễ ở 0,3 Hz thay cho 1 Hz.
+KB[treo_sin03]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.3"
+KB[treo_sin03_tre25]="$TREO_D -p dist_sin_amp:=2.0 -p dist_sin_hz:=0.3 -p motor_lag_tau:=0.025"
 # Ca *_ekf: giống ca gốc nhưng bộ điều khiển dùng EKF2 (state_source:=px4); sai số thật ghi ở cột gt_pos_err.
 for k in "${!KB[@]}"; do KB[${k}_ekf]="${KB[$k]}"; done
 nguon() { case "$1" in *_ekf) echo px4;; *) echo gazebo;; esac; }
@@ -81,7 +96,8 @@ THU_TU_BDK=${BO:-"p01 p02 p06 p11"}
 #   p02ki8: P02 với ki = 8 (mặc định 1·m = 3), cùng hệ số tích phân lực với P11 gamma_x = 8 (so sánh công bằng).
 #   Quét mức chung: BO="p11gx2 p11gx4 p11gx8 p11gx16 p02ki2 p02ki4 p02ki8 p02ki16"
 #   P07 (khung hình học): BO="p07gx2 p07gx4 p07gx8 p07gx16" (quét), p07 (gamma_x 2). Bản Euler đúng bài: p07e, p07enf.
-ten_ctrl() { case "$1" in p11B*) echo p11;; p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; *) echo "$1";; esac; }
+#   D01 (bộ quan sát nhiễu): BO="d01l4 d01l8 d01l16 d01l32" (quét l_dob, rad/s).
+ten_ctrl() { case "$1" in p11B*) echo p11;; p06c) echo p06;; p06g*) echo p06;; p11g*) echo p11;; p02ki*) echo p02;; p07e*) echo p07e;; p07*) echo p07;; d01*) echo d01;; *) echo "$1";; esac; }
 # P06/P11: chặn ‖θ̄_R‖ ≤ 0,3 N.m (chống windup, xem NHAT_KY 25/11)
 them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_theta_R:=0.3 -p c2:=1.96";;
   p11gx05) echo "-p B_theta_R:=0.3 -p gamma_x:=0.5";;  p11gx8) echo "-p B_theta_R:=0.3 -p gamma_x:=8.0";;
@@ -107,6 +123,11 @@ them_bdk() { case "$1" in p06|p11) echo "-p B_theta_R:=0.3";; p06c) echo "-p B_t
   p07enf) echo "-p p07_ff:=false";;  p07e) echo "";;
   # p07gR<N>: k_rC = N/1000 (vd p07gR86 → 0,086)
   p07gR[0-9]*) echo "-p k_rC:=$(LC_ALL=C awk "BEGIN{print ${1#p07gR}/1000}")";;
+  # D01 (06/12/2026): bộ quan sát nhiễu NDO (4). d01l<N> → l_dob = N rad/s (cả xy và z); d01 = mặc định l 4.
+  #   Tư thế P11, γ_R = 0 (mặc định của nhánh d01). Quét: BO="d01l4 d01l8 d01l16 d01l32".
+  #   d01l<N>xem: CHẨN ĐOÁN — bộ quan sát chạy và ghi CSV nhưng không bù (dob_ap false) → bay như P11 không thích nghi lực.
+  d01l[0-9]*xem) n=${1#d01l}; echo "-p l_dob:=${n%xem}.0 -p dob_ap:=false";;
+  d01l[0-9]*) echo "-p l_dob:=${1#d01l}.0";;
   *) echo "";; esac; }
 
 # Vật tải thật: chỉ các ca *_mang05*, *_tha05*.
